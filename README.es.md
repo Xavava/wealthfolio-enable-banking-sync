@@ -65,7 +65,7 @@ Los permisos que pide:
 | Permiso | Para qué |
 | --- | --- |
 | Cuentas (`getAll`) | Listar tus cuentas de Wealthfolio para asociarlas con las del banco |
-| Actividades (`checkImport`, `import`, `update`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la nota de un movimiento que importó sin él. No puede leer ni borrar los que ya tienes; `update` solo se usa para esa nota |
+| Actividades (`checkImport`, `import`, `update`, `search`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la nota de un movimiento que importó sin él. `update` solo se usa para esa nota y `search` solo para leer antes ese movimiento y no pisar lo que hayas cambiado. El permiso `search` deja leer los movimientos de todas tus cuentas; el add-on solo lo usa en la cuenta de ese movimiento, empezando por los más recientes y hasta llegar a él, y no envía esos datos a ningún sitio. No puede borrar movimientos |
 | Cartera (`getLatestValuations`) | Leer el saldo de cada cuenta en Wealthfolio para compararlo con el del banco |
 | Secretos | Guardar cifrada la clave privada y el token temporal de acceso |
 | Red (`api.enablebanking.com`) | Hablar con Enable Banking |
@@ -154,8 +154,10 @@ add-on reescribe la nota con lo que mande entonces el banco, como el resto (`MER
 TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los traspasos entre
 tus cuentas (como los redondeos) nunca traen nombre y no se esperan. El add-on guarda una lista
 corta de esos movimientos durante esos 14 días y vuelve a leer sus fechas. Solo cambia la nota de
-los movimientos que importó él: si en esos días editas la nota de uno o le cambias el tipo, el
-add-on lo sobrescribe.
+los movimientos que importó él, y antes lee cómo están en Wealthfolio. Si en esos días editas la
+nota de uno, la deja como está y el informe lo dice; si le cambias el tipo o la fecha, los respeta
+y pone el nombre en la nota si sigue siendo la del banco. Si lo conviertes en un traspaso, no lo
+toca.
 
 Si quedó algún movimiento **pendiente** o **rechazado por Wealthfolio**, la siguiente
 sincronización empieza en su fecha, aunque sea más antigua, hasta que entre. Pasados 89 días
@@ -191,10 +193,9 @@ en la primera sincronización de cada cuenta:
 - Al revés, un movimiento que el banco contabilizó el último día del CSV después de que lo
   descargaras no estará en ninguno de los dos: también lo delata el saldo.
 
-El add-on no consulta tus movimientos para averiguarlo él: así no necesita permiso para leer
-el historial de tus cuentas. Esto solo afecta a la primera sincronización (o a cambiar la cuenta
-de destino). Después, cada movimiento se reconoce por su identificador (`sourceRecordId`), también
-si reinstalas el add-on.
+El add-on no consulta tus movimientos para averiguarlo él. Esto solo afecta a la primera
+sincronización (o a cambiar la cuenta de destino). Después, cada movimiento se reconoce por su
+identificador (`sourceRecordId`), también si reinstalas el add-on.
 
 Si sigues importando por CSV alguna cuenta que el banco no comparte (por ejemplo, una tarjeta
 prepago), hazlo en una cuenta de Wealthfolio distinta de las que sincroniza el add-on.

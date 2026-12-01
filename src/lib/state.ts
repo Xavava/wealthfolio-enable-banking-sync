@@ -82,8 +82,9 @@ export interface LinkedAccount {
    * Movements imported in the last NAME_WAIT_DAYS days without the other party's
    * name (shop, payer or payee; their note is the bank's description), by
    * `sourceRecordId`. Transfers between your accounts are left out. If the bank
-   * sends the name in that time the note is rewritten with it in front; then, or
-   * when the time is over, the entry goes. Absent when none.
+   * sends the name in that time the note is rewritten with it in front, unless it
+   * was changed in Wealthfolio; then, or when the time is over, the entry goes.
+   * Absent when none.
    */
   pendingNotes?: Record<string, PendingNote>;
 }
@@ -91,14 +92,6 @@ export interface LinkedAccount {
 export interface PendingNote {
   /** Date of the movement (YYYY-MM-DD). */
   date: string;
-  /**
-   * Date and time it was imported with, when it has a time (BBVA from 1.10.0,
-   * Banco de Sabadell from 1.11.0).
-   * The note is rewritten with it so the time stays. Absent: midnight UTC.
-   */
-  activityDate?: string;
-  /** Activity type it was imported with (Wealthfolio needs it to update the note). */
-  activityType: string;
   currency: string;
   /** Absolute amount, for messages. */
   amount: string;
@@ -106,6 +99,8 @@ export interface PendingNote {
   // one; the next sync drops it).
   // No activity id: the import result does not carry the stored one (1.7.0 kept a
   // wrong one). The sync that sees the name learns it from Wealthfolio's validation.
+  // No type or time either: the activity is read before its note is rewritten
+  // (1.12.1 and earlier kept them).
 }
 
 export interface BankConnection {
