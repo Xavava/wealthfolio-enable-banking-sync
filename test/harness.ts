@@ -170,11 +170,11 @@ export class FakeEnableBanking {
 
 /**
  * In-memory Wealthfolio activities store with sourceRecordId duplicate detection.
- * It offers only checkImport, import and update, the functions the manifest declares:
- * calling anything else (e.g. search) fails the test.
+ * It offers only checkImport, import, update and search, the functions the manifest
+ * declares: calling anything else (e.g. getAll) fails the test.
  */
 export class FakeActivities {
-  stored: ActivityImport[] = [];
+  stored: Array<ActivityImport & { isUserModified?: boolean }> = [];
   failImport = false;
   /** Rows checkImport rejects. */
   rejectInCheck: (row: ActivityImport) => boolean = () => false;
@@ -189,6 +189,10 @@ export class FakeActivities {
   updates: Array<Record<string, unknown>> = [];
   /** Makes update fail, like Wealthfolio refusing a change. */
   failUpdate = false;
+  /** Calls to search, in order. */
+  searches: Array<{ page: number; filters: Record<string, unknown> }> = [];
+  /** Makes search fail, like a permission that was not approved. */
+  failSearch = false;
   private nextId = 1;
 
   /**
@@ -243,7 +247,7 @@ export class FakeActivities {
       const existing = this.existing(r);
       if (existing) return { ...r, duplicateOfId: existing.id };
       const n = this.nextId++;
-      this.stored.push({ ...r, id: `act-${n}` });
+      this.stored.push({ ...r, id: `act-${n}`, isUserModified: false });
       // Like Wealthfolio 3.13.1: the result carries an id that is not the stored activity's.
       return { ...r, id: `import-${n}` };
     });
@@ -270,8 +274,35 @@ export class FakeActivities {
     const row = this.stored.find((s) => s.id === activity.id);
     if (!row) throw hostError('Activity not found');
     if (typeof activity.comment === 'string') row.comment = activity.comment;
+    row.activityType = activity.activityType as ActivityImport['activityType'];
+    row.date = activity.activityDate as string;
+    row.isUserModified = true;
     return row;
   };
+
+  /** A change made in Wealthfolio, which marks the activity as modified. */
+  edit(id: string, changes: Partial<ActivityImport>) {
+    const row = this.stored.find((s) => s.id === id);
+    if (!row) throw new Error(`no activity ${id}`);
+    Object.assign(row, changes, { isUserModified: true });
+  }
+
+  /** Newest first, with the dates in UTC, like Wealthfolio 3.13.1. */
+  search = async (page: number, pageSize: number, filters: Record<string, unknown>) => {
+    this.searches.push({ page, filters });
+    if (this.failSearch) throw hostError('Permission denied: activities.search');
+    const accountIds = filters.accountIds as string[];
+    const rows = this.stored
+      .filter((s) => accountIds.includes(s.accountId))
+      .map((s) => ({ ...s, date: storedDate(String(s.date)) }))
+      .sort((a, b) => b.date.localeCompare(a.date));
+    return { data: rows.slice(page * pageSize, (page + 1) * pageSize), meta: { totalRowCount: rows.length } };
+  };
+}
+
+/** As Wealthfolio stores it: a bare day at midnight UTC, and any time in UTC. */
+function storedDate(date: string): string {
+  return new Date(date).toISOString().replace('.000Z', '+00:00');
 }
 
 /** A rejected host call: generic localized message plus a stable code, as in SDK 3.13.1. */
@@ -308,6 +339,7 @@ export function createHarness(): Harness {
       checkImport: activities.checkImport,
       import: activities.import,
       update: activities.update,
+      search: activities.search,
     } as unknown as SyncHost['activities'],
   } as unknown as SyncHost;
   return { secrets, bank, activities, accountTypes, host };

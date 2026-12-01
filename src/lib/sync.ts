@@ -29,6 +29,7 @@ import {
   type SyncAccountResult,
   type SyncReport,
 } from './state';
+import { canRewriteNote, findActivities } from './stored-activities';
 import { findOwnTransferPairs, type TransferCandidate } from './transfers';
 
 /** Days re-read before the last sync, to catch movements the bank books late. */
@@ -50,7 +51,7 @@ export const NAME_WAIT_DAYS = 14;
 
 /**
  * Days after which a note that could not be written is given up, with a warning
- * (e.g. the movement was deleted, or its type changed and Wealthfolio refuses it).
+ * (e.g. the movement was deleted or moved to another account).
  */
 export const NOTE_GIVE_UP_DAYS = 30;
 
@@ -147,18 +148,12 @@ async function readBalance(client: EnableBankingClient, account: LinkedAccount, 
   return true;
 }
 
-/** The saved list, with only the fields this version keeps (1.7.0 also saved a wrong activity id). */
+/** The saved list, with only the fields this version keeps (earlier ones saved more). */
 function keptNotes(saved: Record<string, PendingNote> | undefined): Record<string, PendingNote> {
   return Object.fromEntries(
     Object.entries(saved ?? {}).map(([ref, n]) => [
       ref,
-      {
-        date: n.date,
-        ...(n.activityDate ? { activityDate: n.activityDate } : {}),
-        activityType: n.activityType,
-        currency: n.currency,
-        amount: n.amount,
-      },
+      { date: n.date, currency: n.currency, amount: n.amount },
     ]),
   );
 }
@@ -172,18 +167,33 @@ function paymentList(notes: PendingNote[]): string {
 /**
  * Rewrites the note of movements imported without the other party's name once the
  * bank sends it, within NAME_WAIT_DAYS. Only touches activities the add-on
- * imported itself, and only their note.
+ * imported itself, and only their note: each one is read first, to send the rest
+ * as it is now and to leave alone the notes changed in Wealthfolio meanwhile.
  */
 async function writePendingNotes(host: SyncHost, entry: AccountWork, today: string): Promise<void> {
   const { account, result } = entry;
+  const isNamed = (ref: string) => entry.seen.has(ref) && !entry.unnamed.has(ref);
+
+  // Read once per account, and only when there is a note to write.
+  let reading: ReturnType<typeof findActivities> | undefined;
+  const readActivities = (accountId: string) => {
+    if (!reading) {
+      const named = Object.entries(entry.pending).filter(([ref]) => isNamed(ref));
+      const ids = named.map(([ref]) => entry.seen.get(ref)?.activityId).filter((id) => id !== undefined);
+      const from = minDate(named.map(([, note]) => note.date)) ?? today;
+      reading = findActivities(host.activities, accountId, new Set(ids), from);
+    }
+    return reading;
+  };
+
   const written: PendingNote[] = [];
+  const kept: PendingNote[] = [];
   const withoutName: PendingNote[] = [];
   const givenUp: PendingNote[] = [];
   for (const [ref, note] of Object.entries(entry.pending)) {
     const age = daysBetween(note.date, today);
     const seen = entry.seen.get(ref);
-    const named = seen !== undefined && !entry.unnamed.has(ref);
-    if (!named) {
+    if (!seen || !isNamed(ref)) {
       // Still without the name: wait, or leave the bank's description for good.
       if (age >= NAME_WAIT_DAYS) {
         withoutName.push(note);
@@ -192,26 +202,34 @@ async function writePendingNotes(host: SyncHost, entry: AccountWork, today: stri
       continue;
     }
     const text = seen.comment;
-    const activityId = seen.activityId;
-    if (!activityId || !account.wealthfolioAccountId) {
-      // Wealthfolio did not say which activity it is: a later sync that reads it again may.
-      if (age >= NOTE_GIVE_UP_DAYS) {
-        givenUp.push(note);
-        delete entry.pending[ref];
-      }
-      continue;
-    }
+    const { activityId } = seen;
+    const accountId = account.wealthfolioAccountId;
     try {
-      await host.activities.update({
-        id: activityId,
-        accountId: account.wealthfolioAccountId,
-        activityType: note.activityType,
-        // As it was imported (a bare day is stored at midnight UTC), so the date never moves.
-        activityDate: note.activityDate ?? `${note.date}T00:00:00+00:00`,
-        currency: note.currency,
-        comment: text,
-      });
-      written.push(note);
+      const activity = activityId && accountId ? (await readActivities(accountId)).get(activityId) : undefined;
+      if (!activity) {
+        // Wealthfolio did not say which activity it is, or it is no longer in the
+        // account: a later sync that reads it again may find it.
+        if (age >= NOTE_GIVE_UP_DAYS) {
+          givenUp.push(note);
+          delete entry.pending[ref];
+        }
+        continue;
+      }
+      if (activity.comment !== text) {
+        if (canRewriteNote(activity, text)) {
+          await host.activities.update({
+            id: activity.id,
+            accountId: activity.accountId,
+            activityType: activity.activityType,
+            activityDate: activity.date,
+            currency: activity.currency,
+            comment: text,
+          });
+          written.push(note);
+        } else {
+          kept.push(note);
+        }
+      }
       delete entry.pending[ref];
     } catch (error) {
       if (age >= NOTE_GIVE_UP_DAYS) {
@@ -232,6 +250,9 @@ async function writePendingNotes(host: SyncHost, entry: AccountWork, today: stri
   result.notesWithoutName = withoutName.length;
   result.notesWaiting = Object.keys(entry.pending).length;
   if (written.length > 0) result.notes!.push(msg('sync.notesWrittenNote', { n: written.length }));
+  if (kept.length > 0) {
+    result.notes!.push(msg('sync.notesKeptNote', { n: kept.length, list: paymentList(kept) }));
+  }
   if (withoutName.length > 0) {
     result.notes!.push(
       msg('sync.notesWithoutNameNote', { n: withoutName.length, days: NAME_WAIT_DAYS, list: paymentList(withoutName) }),
@@ -522,15 +543,12 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
             else {
               f.work.result.imported += 1;
               const ref = f.original.sourceRecordId ?? '';
-              const imported = String(f.row.date ?? '');
-              const date = movementDay(imported);
+              const date = movementDay(String(f.row.date ?? ''));
               // Transfers between your accounts never get a name, and they are linked in pairs.
               const transfer = f.row.activityType === 'TRANSFER_IN' || f.row.activityType === 'TRANSFER_OUT';
               if (f.work.unnamed.has(ref) && !transfer && date >= addDays(today, -(NAME_WAIT_DAYS - 1))) {
                 f.work.pending[ref] = {
                   date,
-                  ...(imported.length > 10 ? { activityDate: imported } : {}),
-                  activityType: f.row.activityType,
                   currency: f.row.currency ?? '',
                   amount: String(f.row.amount ?? ''),
                 };

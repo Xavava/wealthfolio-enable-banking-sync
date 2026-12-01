@@ -178,6 +178,8 @@ export const en: Translations = {
     notesWaitingNote:
       "{{n}} transaction(s) still without the shop's, payer's or payee's name: if the bank sends it within {{days}} days of their date, it will be put in front in the note.",
     notesWrittenNote: '{{n}} note(s) updated with the name in front.',
+    notesKeptNote:
+      'The bank has sent the name of {{n}} transaction(s), but you changed them in Wealthfolio and their note is left as it is: {{list}}.',
     notesWithoutNameNote:
       "{{n}} transaction(s) stay without the shop's, payer's or payee's name, because the bank did not send it within {{days}} days: {{list}}.",
     noteUpdateFailed:

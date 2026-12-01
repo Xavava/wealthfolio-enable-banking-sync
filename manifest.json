@@ -1,7 +1,7 @@
 {
   "id": "enable-banking-sync",
   "name": "Enable Banking Sync for Wealthfolio",
-  "version": "1.12.1",
+  "version": "1.13.0",
   "description": "Sync your bank account transactions with one click through Enable Banking (PSD2)",
   "author": "Abel Marin",
   "main": "dist/addon.js",
@@ -54,9 +54,10 @@
       "functions": [
         "checkImport",
         "import",
-        "update"
+        "update",
+        "search"
       ],
-      "purpose": "Validate and import the transactions downloaded from the bank, without duplicating the ones already imported, and put the other party's name (shop, payer or payee) in the note of a transaction it imported without it, if the bank sends it later"
+      "purpose": "Validate and import the transactions downloaded from the bank, without duplicating the ones already imported, and put the other party's name (shop, payer or payee) in the note of a transaction it imported without it, if the bank sends it later. Before that it reads the transaction, so it leaves alone a note you have changed"
     },
     {
       "category": "portfolio",

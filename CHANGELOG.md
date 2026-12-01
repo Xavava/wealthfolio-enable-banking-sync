@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.13.0] - 2026-12-01
+
+### Fixed
+
+- Los movimientos que esperan el nombre del comercio, ordenante o beneficiario ya no pierden lo que
+  cambies en Wealthfolio en esos 14 días. Antes de escribir el nombre, el add-on lee el movimiento:
+  - si has editado la nota, la deja como está y el informe lo dice;
+  - si has cambiado el tipo o la fecha, los respeta, y pone el nombre en la nota si sigue siendo la
+    del banco;
+  - si lo has convertido en un traspaso, no lo toca.
+- Si no puede leerlo, no escribe nada y lo vuelve a intentar.
+
+### Changed
+
+- Permiso nuevo: `activities.search`, para esa lectura. Permite leer los movimientos de todas las
+  cuentas; el add-on solo lo usa cuando hay un nombre que escribir, en la cuenta de ese movimiento y
+  desde los más recientes hasta llegar a él. No hay hosts nuevos.
+- La lista de movimientos en espera ya no guarda el tipo ni la hora: salen de esa lectura.
+
 ## [1.12.1] - 2026-11-28
 
 ### Fixed

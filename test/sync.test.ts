@@ -283,11 +283,11 @@ describe('first sync needs a start date chosen by the user', () => {
     expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
   });
 
-  it('never reads existing Wealthfolio movements (only checkImport, import and update)', async () => {
-    // The harness host has no activities.search: calling it would throw.
+  it('does not read the movements in Wealthfolio when there is no name to write', async () => {
     const { connections: connected } = await connect(h.host);
     const { report } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
+    expect(h.activities.searches).toEqual([]);
   });
 
   it('does not duplicate its own movements after a reinstall (matched by ID)', async () => {
@@ -565,7 +565,7 @@ describe('card payments the bank names later', () => {
     expect(first.connections[0].accounts[0]).toMatchObject({
       retryFrom: '2026-11-19',
       pendingNotes: {
-        'ref:CARD|2026-11-19|-23.45': { date: '2026-11-19', activityType: 'WITHDRAWAL', currency: 'EUR', amount: '23.45' },
+        'ref:CARD|2026-11-19|-23.45': { date: '2026-11-19', currency: 'EUR', amount: '23.45' },
       },
     });
 
@@ -576,6 +576,7 @@ describe('card payments the bank names later', () => {
     // Still no name: nothing changes.
     const second = await runSync({ host: h.host, config, connections: renewed, now: new Date('2026-11-21T10:00:00') });
     expect(h.activities.updates).toHaveLength(0);
+    expect(h.activities.searches).toHaveLength(0);
     expect(second.report.accounts[0]).toMatchObject({ imported: 0, duplicates: 1, notesWaiting: 1 });
 
     h.bank.transactions.checking = [cardPayment({ creditor: { name: 'MERCADONA' } })];
@@ -596,9 +597,90 @@ describe('card payments the bank names later', () => {
     expect(third.connections[0].accounts[0].pendingNotes).toBeUndefined();
     expect(third.connections[0].accounts[0].retryFrom).toBeUndefined();
 
-    // Updated once: later syncs leave it alone.
+    // Read only from that account, and updated once: later syncs leave it alone.
+    expect(h.activities.searches).toEqual([{ page: 0, filters: { accountIds: ['wf-checking'] } }]);
     await runSync({ host: h.host, config, connections: third.connections, now: new Date('2026-11-24T10:00:00') });
     expect(h.activities.updates).toHaveLength(1);
+    expect(h.activities.searches).toHaveLength(1);
+  });
+
+  describe('when it was changed in Wealthfolio before the name arrives', () => {
+    /** Imports the payment, applies the change and syncs again with the name. */
+    async function nameAfter(change: () => void) {
+      h.bank.transactions.checking = [cardPayment()];
+      const { connections: connected } = await connect(h.host);
+      const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+      change();
+      h.bank.transactions.checking = [cardPayment({ creditor: { name: 'MERCADONA' } })];
+      return runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-23T10:00:00') });
+    }
+
+    it.each(['Cena con amigos', `Cena · ${CONCEPT}`, ''])('leaves the note as it is (%j), and says so once', async (comment) => {
+      const second = await nameAfter(() => h.activities.edit('act-1', { comment }));
+      expect(h.activities.updates).toHaveLength(0);
+      expect(h.activities.stored[0].comment).toBe(comment);
+      expect(second.report.accounts[0]).toMatchObject({ notesWritten: 0, notesWaiting: 0 });
+      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su nota se deja como está: 19\/11\/2026 23\.45 EUR/);
+      expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
+
+      const third = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-11-24T10:00:00') });
+      expect(notes(third.report.accounts[0])).not.toMatch(/has cambiado/);
+    });
+
+    it('keeps the type and the date it has now, and writes the name if the note is still the one imported', async () => {
+      const second = await nameAfter(() => h.activities.edit('act-1', { activityType: 'FEE', date: '2026-11-18T10:00:00+00:00' }));
+      expect(h.activities.updates).toEqual([
+        {
+          id: 'act-1',
+          accountId: 'wf-checking',
+          activityType: 'FEE',
+          activityDate: '2026-11-18T10:00:00+00:00',
+          currency: 'EUR',
+          comment: NAMED,
+        },
+      ]);
+      expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
+    });
+
+    it('leaves alone a movement turned into a transfer', async () => {
+      const second = await nameAfter(() => h.activities.edit('act-1', { activityType: 'TRANSFER_OUT' }));
+      expect(h.activities.updates).toHaveLength(0);
+      expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
+    });
+
+    it('does nothing if the note already has the name', async () => {
+      const second = await nameAfter(() => h.activities.edit('act-1', { comment: NAMED }));
+      expect(h.activities.updates).toHaveLength(0);
+      expect(notes(second.report.accounts[0])).not.toMatch(/has cambiado|No se pudo/);
+      expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
+    });
+
+    it('never overwrites it when it cannot be read: says so and tries again', async () => {
+      const second = await nameAfter(() => {
+        h.activities.edit('act-1', { comment: 'Cena con amigos' });
+        h.activities.failSearch = true;
+      });
+      expect(h.activities.updates).toHaveLength(0);
+      expect(second.report.accounts[0]).toMatchObject({ status: 'ok', notesWritten: 0, notesWaiting: 1 });
+      expect(notes(second.report.accounts[0])).toMatch(/No se pudo escribir la nota del movimiento del 19\/11\/2026.*Se volverá a intentar/);
+
+      h.activities.failSearch = false;
+      const third = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-11-24T10:00:00') });
+      expect(h.activities.updates).toHaveLength(0);
+      expect(h.activities.stored[0].comment).toBe('Cena con amigos');
+      expect(third.connections[0].accounts[0].pendingNotes).toBeUndefined();
+    });
+
+    it('finds it past the first page of newer movements', async () => {
+      const second = await nameAfter(() => {
+        for (let n = 0; n < 150; n++) {
+          h.activities.stored.push({ ...h.activities.stored[0], id: `new-${n}`, sourceRecordId: `new-${n}`, date: '2026-11-22' });
+        }
+      });
+      expect(h.activities.searches.map((s) => s.page)).toEqual([0, 1]);
+      expect(h.activities.updates.map((u) => u.id)).toEqual(['act-1']);
+      expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1 });
+    });
   });
 
   it(`leaves the bank's description after ${NAME_WAIT_DAYS} days without the name, and says so`, async () => {
@@ -643,7 +725,7 @@ describe('card payments the bank names later', () => {
     expect(h.activities.updates.map((u) => [u.id, u.comment])).toEqual([['act-1', NAMED]]);
   });
 
-  it('drops the wrong activity id a list saved by 1.7.0 carries', async () => {
+  it('drops what lists saved by earlier versions carry: the wrong activity id of 1.7.0, the type and the time', async () => {
     h.bank.transactions.checking = [cardPayment()];
     const { connections: connected } = await connect(h.host);
     const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
@@ -652,14 +734,21 @@ describe('card payments the bank names later', () => {
       accounts: c.accounts.map((a) => ({
         ...a,
         pendingNotes: a.pendingNotes && {
-          'ref:CARD|2026-11-19|-23.45': { ...a.pendingNotes['ref:CARD|2026-11-19|-23.45'], activityId: 'import-1' },
+          'ref:CARD|2026-11-19|-23.45': {
+            ...a.pendingNotes['ref:CARD|2026-11-19|-23.45'],
+            activityId: 'import-1',
+            activityType: 'WITHDRAWAL',
+            activityDate: '2026-11-19T19:30:00+01:00',
+          },
         },
       })),
     }));
 
-    // Still no name: the list is saved again without the id.
+    // Still no name: the list is saved again without them.
     const second = await runSync({ host: h.host, config, connections: saved, now: new Date('2026-11-21T10:00:00') });
-    expect(second.connections[0].accounts[0].pendingNotes?.['ref:CARD|2026-11-19|-23.45']).not.toHaveProperty('activityId');
+    expect(second.connections[0].accounts[0].pendingNotes).toEqual({
+      'ref:CARD|2026-11-19|-23.45': { date: '2026-11-19', currency: 'EUR', amount: '23.45' },
+    });
 
     h.bank.transactions.checking = [cardPayment({ creditor: { name: 'MERCADONA' } })];
     const third = await runSync({ host: h.host, config, connections: saved, now: new Date('2026-11-21T10:00:00') });
@@ -747,7 +836,7 @@ describe('other movements the bank names later (payroll)', () => {
     const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-26T17:00:00') });
     expect(first.report.accounts[0]).toMatchObject({ imported: 1, notesWaiting: 1 });
     expect(first.connections[0].accounts[0].pendingNotes).toEqual({
-      'ref:PAY|2026-11-26|1234.56': { date: '2026-11-26', activityType: 'DEPOSIT', currency: 'EUR', amount: '1234.56' },
+      'ref:PAY|2026-11-26|1234.56': { date: '2026-11-26', currency: 'EUR', amount: '1234.56' },
     });
 
     // A list saved by 1.8.0 marked it as not a card payment: that mark goes.
@@ -835,8 +924,6 @@ describe('BBVA movements with the time of their reference', () => {
     expect(first.connections[0].accounts[0].pendingNotes).toEqual({
       [`ref:${REF}|2026-11-19|-23.45`]: {
         date: '2026-11-19',
-        activityDate: '2026-11-19T19:30:00+01:00',
-        activityType: 'WITHDRAWAL',
         currency: 'EUR',
         amount: '23.45',
       },
@@ -847,16 +934,16 @@ describe('BBVA movements with the time of their reference', () => {
     const second = await runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-21T10:00:00') });
     expect(second.report.accounts[0]).toMatchObject({ imported: 0, duplicates: 1, notesWritten: 1 });
     expect(h.activities.updates.map((u) => [u.activityDate, u.comment])).toEqual([
-      ['2026-11-19T19:30:00+01:00', 'MERCADONA · PAGO CON TARJETA EN SUPERMERCADOS'],
+      // The same moment, as Wealthfolio stores it.
+      ['2026-11-19T18:30:00+00:00', 'MERCADONA · PAGO CON TARJETA EN SUPERMERCADOS'],
     ]);
   });
 
   it('leaves other banks with the bare day', async () => {
     h.bank.transactions.checking = [cardPayment()];
     const { connections: connected } = await connect(h.host);
-    const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(h.activities.stored.map((r) => r.date)).toEqual(['2026-11-19']);
-    expect(first.connections[0].accounts[0].pendingNotes?.[`ref:${REF}|2026-11-19|-23.45`]).not.toHaveProperty('activityDate');
   });
 });
 
@@ -884,7 +971,6 @@ describe('a BBVA movement between midnight and 2:00 in Spain', () => {
     ]);
     expect(first.connections[0].accounts[0].pendingNotes?.[`ref:${REF}|2026-11-19|-23.45`]).toMatchObject({
       date: '2026-11-19',
-      activityDate: '2026-11-19T00:30:00+01:00',
     });
     expect(first.connections[0].accounts[0].retryFrom).toBe('2026-11-19');
   });

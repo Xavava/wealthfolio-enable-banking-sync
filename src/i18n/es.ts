@@ -182,6 +182,8 @@ export const es = {
     notesWaitingNote:
       '{{n}} movimiento(s) todavía sin el nombre del comercio, ordenante o beneficiario: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la nota.',
     notesWrittenNote: '{{n}} nota(s) actualizada(s) con el nombre delante.',
+    notesKeptNote:
+      'El banco ya ha mandado el nombre de {{n}} movimiento(s), pero los has cambiado en Wealthfolio y su nota se deja como está: {{list}}.',
     notesWithoutNameNote:
       '{{n}} movimiento(s) se queda(n) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en {{days}} días: {{list}}.',
     noteUpdateFailed:

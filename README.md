@@ -61,7 +61,7 @@ The permissions it asks for:
 | Permission | What for |
 | --- | --- |
 | Accounts (`getAll`) | List your Wealthfolio accounts to pair them with the bank's |
-| Activities (`checkImport`, `import`, `update`) | Validate and import transactions, and put the shop's, payer's or payee's name in the note of a transaction it imported without it. It cannot read or delete the ones you already have; `update` is only used for that note |
+| Activities (`checkImport`, `import`, `update`, `search`) | Validate and import transactions, and put the shop's, payer's or payee's name in the note of a transaction it imported without it. `update` is only used for that note, and `search` only to read that transaction first and not overwrite what you changed. The `search` permission allows reading the transactions of all your accounts; the add-on only uses it on that transaction's account, from the newest back to it, and sends that data nowhere. It cannot delete transactions |
 | Portfolio (`getLatestValuations`) | Read each account's balance in Wealthfolio to compare it with the bank's |
 | Secrets | Store the private key and the short-lived access token encrypted |
 | Network (`api.enablebanking.com`) | Talk to Enable Banking |
@@ -147,8 +147,10 @@ the next 14 days receives the name, the add-on rewrites the note with what the b
 like the rest (`MERCADONA · PAGO CON TARJETA EN …`); after that it leaves it as it is and the
 report says so. Transfers between your accounts (such as round-ups) never get a name and are not
 waited for. The add-on keeps a short list of these transactions for those 14 days and reads their
-dates again. It only changes the note of the transactions it imported itself: if
-you edit the note of one in those days or change its type, the add-on overwrites them.
+dates again. It only changes the note of the transactions it imported itself, and first reads
+them as they are in Wealthfolio. If you edit the note of one in those days, it leaves it as it is
+and the report says so; if you change its type or date, it keeps them and puts the name in the
+note if that is still the bank's. If you turn it into a transfer, it does not touch it.
 
 If a transaction was left **pending** or **rejected by Wealthfolio**, the next sync starts at its
 date, even if older, until it gets in. After 89 days it is no longer retried (banks rarely give
@@ -184,10 +186,9 @@ account:
 - Conversely, a transaction the bank booked on the last day of the CSV after you downloaded it
   will be in neither: the balance reveals that too.
 
-The add-on does not read your transactions to work this out itself: that way it needs no
-permission to read your accounts' history. This only affects the first sync (or changing the
-target account). Afterwards, every transaction is recognized by its identifier
-(`sourceRecordId`), also if you reinstall the add-on.
+The add-on does not read your transactions to work this out itself. This only affects the first
+sync (or changing the target account). Afterwards, every transaction is recognized by its
+identifier (`sourceRecordId`), also if you reinstall the add-on.
 
 If you keep importing from CSV an account the bank does not share (for example, a prepaid card),
 do it in a Wealthfolio account other than those the add-on syncs.
