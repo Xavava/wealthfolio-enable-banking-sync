@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { matchReportRows } from '../src/lib/report';
+import { matchReportRows, syncOutcome } from '../src/lib/report';
+import { textEs } from './i18n';
 import type { BankConnection, LinkedAccount, SyncAccountResult, SyncReport } from '../src/lib/state';
 
 const account = (key: string, iban: string | undefined, wealthfolioAccountId: string | null): LinkedAccount => ({
@@ -44,6 +45,31 @@ const report = (rows: SyncAccountResult[]): SyncReport => ({
   invalid: 0,
   accounts: rows,
   invalidRows: [],
+});
+
+describe('what is said when a sync ends', () => {
+  const outcome = (extra: Partial<SyncReport>, rows: Partial<SyncAccountResult>[]) => {
+    const { ok, text } = syncOutcome({ ...report(rows.map(row)), ...extra });
+    return [ok, textEs(text)];
+  };
+
+  it('counts the notes of every account, with or without new movements', () => {
+    expect(outcome({ imported: 0 }, [{}, {}])).toEqual([true, 'Todo al día: no hay movimientos nuevos']);
+    expect(outcome({ imported: 3 }, [{}])).toEqual([true, '3 movimiento(s) nuevo(s) importado(s)']);
+    expect(outcome({ imported: 0 }, [{ notesWritten: 2 }, { notesWritten: 1 }])).toEqual([
+      true,
+      'No hay movimientos nuevos. 3 nota(s) actualizada(s) con el nombre',
+    ]);
+    expect(outcome({ imported: 3 }, [{ notesWritten: 2 }])).toEqual([
+      true,
+      '3 movimiento(s) nuevo(s) importado(s) y 2 nota(s) actualizada(s) con el nombre',
+    ]);
+  });
+
+  it('puts the issues first', () => {
+    expect(outcome({ imported: 1 }, [{ notesWritten: 2 }, { status: 'error' }])[0]).toBe(false);
+    expect(outcome({ imported: 0, importError: 'x' }, [{}])[0]).toBe(false);
+  });
 });
 
 describe('matching report rows with accounts', () => {

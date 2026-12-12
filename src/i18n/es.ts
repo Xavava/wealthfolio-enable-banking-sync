@@ -145,6 +145,8 @@ export const es = {
     invalidSummary: '{{n}} movimiento(s) que Wealthfolio no aceptó',
     toastIssues: 'Sincronización con incidencias: {{n}} movimiento(s) nuevo(s)',
     toastImported: '{{n}} movimiento(s) nuevo(s) importado(s)',
+    toastImportedAndNotes: '{{n}} movimiento(s) nuevo(s) importado(s) y {{notes}} nota(s) actualizada(s) con el nombre',
+    toastNotes: 'No hay movimientos nuevos. {{notes}} nota(s) actualizada(s) con el nombre',
     toastUpToDate: 'Todo al día: no hay movimientos nuevos',
     toastBalancesUpdated: '{{n}} saldo(s) actualizado(s)',
     toastBalanceFailed: 'No se pudo leer el saldo de {{account}}: {{detail}}',

@@ -141,6 +141,8 @@ export const en: Translations = {
     invalidSummary: '{{n}} transaction(s) Wealthfolio did not accept',
     toastIssues: 'Sync finished with issues: {{n}} new transaction(s)',
     toastImported: '{{n}} new transaction(s) imported',
+    toastImportedAndNotes: '{{n}} new transaction(s) imported and {{notes}} note(s) updated with the name',
+    toastNotes: 'No new transactions. {{notes}} note(s) updated with the name',
     toastUpToDate: 'All up to date: no new transactions',
     toastBalancesUpdated: '{{n}} balance(s) updated',
     toastBalanceFailed: 'Could not read the balance of {{account}}: {{detail}}',

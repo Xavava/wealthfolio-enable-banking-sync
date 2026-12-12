@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.13.2] - 2026-12-12
+
+### Fixed
+
+- Al renovar un banco se perdía la línea «Historial que dio el banco». Ahora se conserva. Las que ya
+  se perdieron no vuelven solas.
+
+### Changed
+
+- El aviso del final dice cuántas notas se han actualizado con el nombre. Antes, si no había
+  movimientos nuevos, decía solo «Todo al día».
+- No hay permisos ni hosts nuevos.
+
 ## [1.13.1] - 2026-12-12
 
 ### Fixed
