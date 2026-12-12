@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.13.1] - 2026-12-12
+
+### Fixed
+
+- Si un movimiento que espera el nombre del comercio, ordenante o beneficiario se convierte en un
+  traspaso, también recibe el nombre cuando el banco lo manda. Desde la 1.13.0 se quedaba con el
+  concepto del banco. Pasaba, por ejemplo, al vincular una recarga de la tarjeta prepago.
+- Solo cambia la nota de ese movimiento: el tipo, la fecha, el importe, el vínculo y el otro lado
+  del traspaso se quedan como están. Si has editado la nota, se respeta, como en los demás.
+- Los movimientos que ya entran como traspaso (como los redondeos) siguen sin esperar el nombre. No
+  hay permisos ni hosts nuevos.
+
 ## [1.13.0] - 2026-12-01
 
 ### Fixed

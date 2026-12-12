@@ -40,11 +40,10 @@ export async function findActivities(
  * rewritten with `text`, the bank's note now that it has the name. Nothing else
  * changed (Wealthfolio marks every change), or something did but the note is
  * still the bank's description, which `text` carries after the name. A movement
- * turned into a transfer is left alone: transfers are not waited for, and a linked
- * one shares its note with the other side.
+ * turned into a transfer is treated alike: when a side was imported with a
+ * `sourceRecordId`, Wealthfolio leaves the note and the date of the other as they are.
  */
 export function canRewriteNote(activity: ActivityDetails, text: string): boolean {
-  if (activity.activityType === 'TRANSFER_IN' || activity.activityType === 'TRANSFER_OUT') return false;
   if (activity.isUserModified === false) return true;
   const note = (activity.comment ?? '').trim();
   return note !== '' && text.endsWith(` · ${note}`);

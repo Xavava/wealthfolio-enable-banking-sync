@@ -81,9 +81,10 @@ export interface LinkedAccount {
   /**
    * Movements imported in the last NAME_WAIT_DAYS days without the other party's
    * name (shop, payer or payee; their note is the bank's description), by
-   * `sourceRecordId`. Transfers between your accounts are left out. If the bank
-   * sends the name in that time the note is rewritten with it in front, unless it
-   * was changed in Wealthfolio; then, or when the time is over, the entry goes.
+   * `sourceRecordId`. Those imported as transfers between your accounts are left
+   * out; those turned into one later stay. If the bank sends the name in that time
+   * the note is rewritten with it in front, unless it was changed in Wealthfolio;
+   * then, or when the time is over, the entry goes.
    * Absent when none.
    */
   pendingNotes?: Record<string, PendingNote>;

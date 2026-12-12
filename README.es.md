@@ -151,13 +151,13 @@ primero «PAGO CON TARJETA EN SUPERMERCADOS» y añade el nombre del comercio d�
 cortado. Esos movimientos se importan enseguida con el concepto del banco, para que el saldo
 cuadre con el del banco. Si una sincronización de los 14 días siguientes recibe el nombre, el
 add-on reescribe la nota con lo que mande entonces el banco, como el resto (`MERCADONA · PAGO CON
-TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los traspasos entre
-tus cuentas (como los redondeos) nunca traen nombre y no se esperan. El add-on guarda una lista
-corta de esos movimientos durante esos 14 días y vuelve a leer sus fechas. Solo cambia la nota de
-los movimientos que importó él, y antes lee cómo están en Wealthfolio. Si en esos días editas la
-nota de uno, la deja como está y el informe lo dice; si le cambias el tipo o la fecha, los respeta
-y pone el nombre en la nota si sigue siendo la del banco. Si lo conviertes en un traspaso, no lo
-toca.
+TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los movimientos que ya
+entran como traspaso entre tus cuentas (como los redondeos) no se esperan. El add-on guarda una
+lista corta de esos movimientos durante esos 14 días y vuelve a leer sus fechas. Solo cambia la
+nota de los movimientos que importó él, y antes lee cómo están en Wealthfolio. Si en esos días
+editas la nota de uno, la deja como está y el informe lo dice; si le cambias el tipo o la fecha,
+los respeta y pone el nombre en la nota si sigue siendo la del banco. También si lo conviertes en
+un traspaso: el vínculo y el otro lado se quedan como están.
 
 Si quedó algún movimiento **pendiente** o **rechazado por Wealthfolio**, la siguiente
 sincronización empieza en su fecha, aunque sea más antigua, hasta que entre. Pasados 89 días
