@@ -399,6 +399,7 @@ describe('renewing the bank consent', () => {
     const synced = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     const before = synced.connections[0].accounts[0];
     expect(before.retryFrom).toBe('2026-10-20');
+    expect(before.history).toBeDefined();
 
     const { connections: renewed } = await connect(h.host, synced.connections);
     const after = renewed[0].accounts[0];
@@ -407,6 +408,7 @@ describe('renewing the bank consent', () => {
       retryFrom: '2026-10-20',
       syncFromConfirmed: true,
       bankBalance: before.bankBalance,
+      history: before.history,
       lastSyncedDate: '2026-11-20',
     });
   });

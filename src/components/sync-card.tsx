@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useText } from '../i18n';
 import { maskIban } from '../lib/mapping';
 import type { Text } from '../lib/messages';
-import { matchReportRows } from '../lib/report';
+import { matchReportRows, notesWritten, syncOutcome } from '../lib/report';
 import {
   DAILY_READS,
   readsToday,
@@ -268,19 +268,15 @@ export function SyncCard({ state }: { state: AddonState }) {
       await store.saveLastReport(ctx.api.storage, next);
       await queryClient.invalidateQueries({ queryKey: QK.state });
       await queryClient.invalidateQueries({ queryKey: QK.valuations });
-      if (next.imported > 0) {
+      if (next.imported > 0 || notesWritten(next) > 0) {
         ctx.api.query.invalidateQueries(QueryKeys.ACTIVITIES);
+        ctx.api.query.invalidateQueries(QueryKeys.ACTIVITY_DATA);
         ctx.api.query.invalidateQueries(QueryKeys.ACCOUNTS);
         ctx.api.query.invalidateQueries(QueryKeys.HOLDINGS);
       }
-      const failures = next.accounts.filter((a) => a.status !== 'ok').length;
-      if (failures > 0 || next.importError) {
-        ctx.api.toast.error(t('syncCard.toastIssues', { n: next.imported }));
-      } else {
-        ctx.api.toast.success(
-          next.imported > 0 ? t('syncCard.toastImported', { n: next.imported }) : t('syncCard.toastUpToDate'),
-        );
-      }
+      const { ok, text } = syncOutcome(next);
+      if (ok) ctx.api.toast.success(render(text));
+      else ctx.api.toast.error(render(text));
     } catch (e) {
       setError(errorText(e));
       ctx.api.logger.error(`Sync failed: ${errorText(e)}`);

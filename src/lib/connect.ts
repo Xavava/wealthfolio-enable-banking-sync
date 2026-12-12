@@ -125,6 +125,7 @@ export async function completeBankAuthorization(
           retryFrom: old.retryFrom,
           bankBalance: old.bankBalance,
           balanceOutdated: old.balanceOutdated,
+          history: old.history,
           pendingNotes: old.pendingNotes,
         }
       : fresh;

@@ -1,4 +1,5 @@
 import { maskIban } from './mapping';
+import { msg, type Msg } from './messages';
 import type { BankConnection, SyncAccountResult, SyncReport } from './state';
 
 export interface MatchedReport {
@@ -36,4 +37,25 @@ export function matchReportRows(connections: BankConnection[], report: SyncRepor
     else unmatched.push(row);
   }
   return { byKey, unmatched };
+}
+
+/** Notes the sync rewrote with the other party's name, in every account. */
+export function notesWritten(report: SyncReport): number {
+  return report.accounts.reduce((sum, row) => sum + (row.notesWritten ?? 0), 0);
+}
+
+/** What to say when a sync ends, and whether something needs looking at. */
+export function syncOutcome(report: SyncReport): { ok: boolean; text: Msg } {
+  const n = report.imported;
+  const notes = notesWritten(report);
+  if (report.importError || report.accounts.some((row) => row.status !== 'ok')) {
+    return { ok: false, text: msg('syncCard.toastIssues', { n }) };
+  }
+  if (n > 0) {
+    return {
+      ok: true,
+      text: notes > 0 ? msg('syncCard.toastImportedAndNotes', { n, notes }) : msg('syncCard.toastImported', { n }),
+    };
+  }
+  return { ok: true, text: notes > 0 ? msg('syncCard.toastNotes', { notes }) : msg('syncCard.toastUpToDate') };
 }
