@@ -642,9 +642,30 @@ describe('card payments the bank names later', () => {
       expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
     });
 
-    it('leaves alone a movement turned into a transfer', async () => {
+    it('writes the name on a movement turned into a transfer, and changes nothing else', async () => {
       const second = await nameAfter(() => h.activities.edit('act-1', { activityType: 'TRANSFER_OUT' }));
+      // No amount nor metadata: Wealthfolio keeps what is not sent, the link included.
+      expect(h.activities.updates).toEqual([
+        {
+          id: 'act-1',
+          accountId: 'wf-checking',
+          activityType: 'TRANSFER_OUT',
+          activityDate: '2026-11-19T00:00:00+00:00',
+          currency: 'EUR',
+          comment: NAMED,
+        },
+      ]);
+      expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
+      expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
+    });
+
+    it('leaves the note of a transfer as it is if it was edited, and says so', async () => {
+      const second = await nameAfter(() =>
+        h.activities.edit('act-1', { activityType: 'TRANSFER_OUT', comment: 'Recarga de noviembre' }),
+      );
       expect(h.activities.updates).toHaveLength(0);
+      expect(h.activities.stored[0].comment).toBe('Recarga de noviembre');
+      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su nota se deja como está/);
       expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
     });
 

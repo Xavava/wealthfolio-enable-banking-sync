@@ -145,12 +145,13 @@ payroll read the same day comes without the payer and with a cut description. Su
 are imported at once with the bank's description, so the balance matches the bank's. If a sync in
 the next 14 days receives the name, the add-on rewrites the note with what the bank sends then,
 like the rest (`MERCADONA · PAGO CON TARJETA EN …`); after that it leaves it as it is and the
-report says so. Transfers between your accounts (such as round-ups) never get a name and are not
-waited for. The add-on keeps a short list of these transactions for those 14 days and reads their
-dates again. It only changes the note of the transactions it imported itself, and first reads
-them as they are in Wealthfolio. If you edit the note of one in those days, it leaves it as it is
-and the report says so; if you change its type or date, it keeps them and puts the name in the
-note if that is still the bank's. If you turn it into a transfer, it does not touch it.
+report says so. Transactions already imported as a transfer between your accounts (such as
+round-ups) are not waited for. The add-on keeps a short list of these transactions for those 14
+days and reads their dates again. It only changes the note of the transactions it imported itself,
+and first reads them as they are in Wealthfolio. If you edit the note of one in those days, it
+leaves it as it is and the report says so; if you change its type or date, it keeps them and puts
+the name in the note if that is still the bank's. The same goes if you turn it into a transfer:
+the link and the other side stay as they are.
 
 If a transaction was left **pending** or **rejected by Wealthfolio**, the next sync starts at its
 date, even if older, until it gets in. After 89 days it is no longer retried (banks rarely give

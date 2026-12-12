@@ -544,7 +544,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
               f.work.result.imported += 1;
               const ref = f.original.sourceRecordId ?? '';
               const date = movementDay(String(f.row.date ?? ''));
-              // Transfers between your accounts never get a name, and they are linked in pairs.
+              // Movements imported as transfers are not waited for: round-ups never get a name.
               const transfer = f.row.activityType === 'TRANSFER_IN' || f.row.activityType === 'TRANSFER_OUT';
               if (f.work.unnamed.has(ref) && !transfer && date >= addDays(today, -(NAME_WAIT_DAYS - 1))) {
                 f.work.pending[ref] = {
