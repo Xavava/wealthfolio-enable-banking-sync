@@ -7,6 +7,11 @@ tus cuentas bancarias (Santander, BBVA, CaixaBank, ING, Sabadell, Bankinter, Ope
 2.000 bancos europeos) a través de [Enable Banking](https://enablebanking.com), un agregador
 bancario regulado (PSD2).
 
+> **Alcance.** Este add-on está hecho y probado con bancos españoles (BBVA y Banco de Sabadell).
+> Puede funcionar con otros, pero no está previsto adaptarlo a cada país o banco. Los avisos de
+> errores son útiles. Si necesitas una adaptación, puedes hacer tu propia copia (fork): la licencia
+> MIT lo permite.
+
 - Acceso de **solo lectura**: autorizas el acceso en la web de tu banco; el add-on nunca ve tus
   claves del banco.
 - **Sin duplicados**: cada movimiento lleva un identificador estable (`sourceRecordId`) y
@@ -51,7 +56,7 @@ persona tiene que crear **su propia** aplicación: sus condiciones no permiten d
 
 ## 2. Instala el add-on
 
-Descarga `wealthfolio-enable-banking-sync-addon-1.8.1.zip` de la página de versiones
+Descarga `wealthfolio-enable-banking-sync-addon-1.13.2.zip` de la página de versiones
 (*Releases*). En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo**
 y selecciona el zip.
 
