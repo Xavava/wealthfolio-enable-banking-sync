@@ -56,7 +56,7 @@ persona tiene que crear **su propia** aplicación: sus condiciones no permiten d
 
 ## 2. Instala el add-on
 
-Descarga `wealthfolio-enable-banking-sync-addon-1.13.3.zip` de la página de versiones
+Descarga `wealthfolio-enable-banking-sync-addon-1.14.0.zip` de la página de versiones
 (*Releases*). En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo**
 y selecciona el zip.
 
@@ -156,9 +156,11 @@ primero «PAGO CON TARJETA EN SUPERMERCADOS» y añade el nombre del comercio d�
 cortado. Esos movimientos se importan enseguida con el concepto del banco, para que el saldo
 cuadre con el del banco. Si una sincronización de los 14 días siguientes recibe el nombre, el
 add-on reescribe la nota con lo que mande entonces el banco, como el resto (`MERCADONA · PAGO CON
-TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los movimientos que ya
-entran como traspaso entre tus cuentas (como los redondeos) no se esperan. El add-on guarda una
-lista corta de esos movimientos durante esos 14 días y vuelve a leer sus fechas. Solo cambia la
+TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los traspasos entre tus
+cuentas también esperan: uno leído a los pocos minutos de hacerse puede llegar sin el nombre.
+Algunos no lo reciben nunca (como los redondeos), y al acabar los 14 días se avisa de ellos como
+del resto. El add-on guarda una lista corta de esos movimientos durante esos 14 días y vuelve a
+leer sus fechas. Solo cambia la
 nota de los movimientos que importó él, y antes lee cómo están en Wealthfolio. Si en esos días
 editas la nota de uno, la deja como está y el informe lo dice; si le cambias el tipo o la fecha,
 los respeta y pone el nombre en la nota si sigue siendo la del banco. También si lo conviertes en

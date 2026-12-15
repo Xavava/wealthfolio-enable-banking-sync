@@ -812,25 +812,52 @@ describe('card payments the bank names later', () => {
     expect(h.activities.stored.filter((r) => r.accountId === 'wf-other').map((r) => r.comment)).toEqual([NAMED]);
   });
 
-  it('does not follow named movements nor transfers between your accounts (round-ups)', async () => {
+  it('does not follow named movements, and follows transfers between your accounts like the rest', async () => {
     const roundUp = { booking_date: '2026-11-19', transaction_amount: { amount: '0.55', currency: 'EUR' } };
-    h.bank.transactions.checking = [
-      cardPayment({ entry_reference: 'NAMED', creditor: { name: 'MERCADONA' } }),
-      book({ entry_reference: 'RND', remittance_information: ['TRASPASO PROGRAMA TU CUENTA // TRASPASO A CUENTA'], ...roundUp }),
-    ];
+    const OUT = 'TRASPASO PROGRAMA TU CUENTA // TRASPASO A CUENTA';
+    const IN = 'TRASPASO PROGRAMA TU CUENTA // TRASPASO DESDE CUENTA';
+    const named = cardPayment({ entry_reference: 'NAMED', creditor: { name: 'MERCADONA' } });
+    h.bank.transactions.checking = [named, book({ entry_reference: 'RND', remittance_information: [OUT], ...roundUp })];
     h.bank.transactions.savings = [
-      book({ entry_reference: 'RNDIN', credit_debit_indicator: 'CRDT', remittance_information: ['TRASPASO PROGRAMA TU CUENTA // TRASPASO DESDE CUENTA'], ...roundUp }),
+      book({ entry_reference: 'RNDIN', credit_debit_indicator: 'CRDT', remittance_information: [IN], ...roundUp }),
     ];
     const { connections: connected } = await connect(h.host);
-    const { report, connections } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
-    expect(report.ownTransfers).toBe(1);
-    expect(report.accounts.map((a) => a.notesWaiting)).toEqual([0, 0]);
-    expect(h.activities.stored.map((r) => r.comment)).toEqual([
-      NAMED,
-      'TRASPASO PROGRAMA TU CUENTA // TRASPASO A CUENTA',
-      'TRASPASO PROGRAMA TU CUENTA // TRASPASO DESDE CUENTA',
+    const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    expect(first.report.ownTransfers).toBe(1);
+    expect(first.report.accounts.map((a) => a.notesWaiting)).toEqual([1, 1]);
+    expect(h.activities.stored.map((r) => r.comment)).toEqual([NAMED, OUT, IN]);
+    expect(first.connections[0].accounts.map((a) => Object.keys(a.pendingNotes ?? {}))).toEqual([
+      ['ref:RND|2026-11-19|-0.55'],
+      ['ref:RNDIN|2026-11-19|0.55'],
     ]);
-    expect(connections[0].accounts.map((a) => a.pendingNotes)).toEqual([undefined, undefined]);
+
+    // The withdrawal gets the name: only its note changes, and it stays a transfer.
+    h.bank.transactions.checking = [
+      named,
+      book({ entry_reference: 'RND', creditor: { name: 'JUAN EJEMPLO' }, remittance_information: [OUT], ...roundUp }),
+    ];
+    const second = await runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-21T10:00:00') });
+    expect(h.activities.updates).toEqual([
+      {
+        id: 'act-2',
+        accountId: 'wf-checking',
+        activityType: 'TRANSFER_OUT',
+        activityDate: '2026-11-19T00:00:00+00:00',
+        currency: 'EUR',
+        comment: `JUAN EJEMPLO · ${OUT}`,
+      },
+    ]);
+    expect(second.report.accounts.map((a) => [a.notesWritten, a.notesWaiting])).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+
+    // The deposit never gets one: after 14 days it is reported like any other movement.
+    const day14 = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-12-03T10:00:00') });
+    expect(h.activities.updates).toHaveLength(1);
+    expect(day14.report.accounts[1]).toMatchObject({ notesWithoutName: 1, notesWaiting: 0 });
+    expect(notes(day14.report.accounts[1])).toMatch(/1 movimiento\(s\) se queda\(n\) sin el nombre.*: 19\/11\/2026 0\.55 EUR\./);
+    expect(day14.connections[0].accounts.map((a) => a.pendingNotes)).toEqual([undefined, undefined]);
   });
 });
 
@@ -907,7 +934,7 @@ describe('other movements the bank names later (payroll)', () => {
     expect(day14.connections[0].accounts[0].pendingNotes).toBeUndefined();
   });
 
-  it('does not follow a transfer from another synced account (by IBAN)', async () => {
+  it('also follows a transfer from another synced account (by IBAN)', async () => {
     h.bank.transactions.checking = [];
     h.bank.transactions.savings = [
       book({ entry_reference: 'S1', credit_debit_indicator: 'CRDT', booking_date: '2026-11-19', debtor_account: { iban: IBAN_CHECKING } }),
@@ -915,8 +942,8 @@ describe('other movements the bank names later (payroll)', () => {
     const { connections: connected } = await connect(h.host);
     const { report, connections } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(h.activities.stored.map((r) => r.activityType)).toEqual(['TRANSFER_IN']);
-    expect(report.accounts[1]).toMatchObject({ imported: 1, notesWaiting: 0 });
-    expect(connections[0].accounts[1].pendingNotes).toBeUndefined();
+    expect(report.accounts[1]).toMatchObject({ imported: 1, notesWaiting: 1 });
+    expect(Object.keys(connections[0].accounts[1].pendingNotes ?? {})).toHaveLength(1);
   });
 });
 

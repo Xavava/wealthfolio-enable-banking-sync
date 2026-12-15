@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.14.0] - 2026-12-15
+
+### Changed
+
+- Los movimientos que entran como traspaso entre tus cuentas también esperan el nombre del
+  comercio, ordenante o beneficiario. Un traspaso leído a los pocos minutos de hacerse puede llegar
+  sin él, y antes se quedaba así.
+- Algunos traspasos no lo reciben nunca, como los redondeos. Al acabar los 14 días se avisa de ellos
+  como del resto, así que el aviso de «sin nombre» saldrá más a menudo.
+- Solo cambia la nota: el tipo, la fecha, el importe, el vínculo y el otro lado del traspaso se
+  quedan como están. No hay permisos ni hosts nuevos.
+
 ## [1.13.3] - 2026-12-15
 
 ### Fixed
