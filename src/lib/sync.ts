@@ -549,9 +549,10 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
               f.work.result.imported += 1;
               const ref = f.original.sourceRecordId ?? '';
               const date = movementDay(String(f.row.date ?? ''));
-              // Movements imported as transfers are not waited for: round-ups never get a name.
-              const transfer = f.row.activityType === 'TRANSFER_IN' || f.row.activityType === 'TRANSFER_OUT';
-              if (f.work.unnamed.has(ref) && !transfer && date >= addDays(today, -(NAME_WAIT_DAYS - 1))) {
+              // Transfers wait too: a transfer read minutes after it was made can come
+              // without the other party's name. Round-ups never get one and are reported
+              // when the time is over, like the rest.
+              if (f.work.unnamed.has(ref) && date >= addDays(today, -(NAME_WAIT_DAYS - 1))) {
                 f.work.pending[ref] = {
                   date,
                   currency: f.row.currency ?? '',

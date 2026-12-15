@@ -53,7 +53,7 @@ must create **their own** application: its terms do not allow giving access to o
 
 ## 2. Install the add-on
 
-Download `wealthfolio-enable-banking-sync-addon-1.13.3.zip` from the *Releases* page. In
+Download `wealthfolio-enable-banking-sync-addon-1.14.0.zip` from the *Releases* page. In
 Wealthfolio, go to **Settings → Add-ons**, press **Install from file** and select the zip.
 
 > **Important:** in the permissions dialog, under **Network hosts**, tick
@@ -149,8 +149,9 @@ payroll read the same day comes without the payer and with a cut description. Su
 are imported at once with the bank's description, so the balance matches the bank's. If a sync in
 the next 14 days receives the name, the add-on rewrites the note with what the bank sends then,
 like the rest (`MERCADONA · PAGO CON TARJETA EN …`); after that it leaves it as it is and the
-report says so. Transactions already imported as a transfer between your accounts (such as
-round-ups) are not waited for. The add-on keeps a short list of these transactions for those 14
+report says so. Transfers between your accounts wait too: one read minutes after it was made can
+come without the name. Some never get it (such as round-ups), and are reported when the 14 days are
+over, like the rest. The add-on keeps a short list of these transactions for those 14
 days and reads their dates again. It only changes the note of the transactions it imported itself,
 and first reads them as they are in Wealthfolio. If you edit the note of one in those days, it
 leaves it as it is and the report says so; if you change its type or date, it keeps them and puts
