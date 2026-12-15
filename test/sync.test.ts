@@ -970,6 +970,40 @@ describe('BBVA movements with the time of their reference', () => {
   });
 });
 
+describe('own transfers with the time of both sides', () => {
+  // Withdrawal booked 19/11 at 01:40:20 in Spain (00:40:20 UTC).
+  const OUT = '140000070000000001261119004020000000';
+  const asBbva = (connections: ReturnType<typeof mapAll>) =>
+    connections.map((c) => ({ ...c, aspsp: { ...c.aspsp, name: 'BBVA' } }));
+  const sync = async (depositRef: string) => {
+    h.bank.transactions.checking = [
+      book({ entry_reference: OUT, booking_date: '2026-11-19', remittance_information: ['TRASPASO DE FONDOS'], transaction_amount: { amount: '2500.00', currency: 'EUR' } }),
+    ];
+    h.bank.transactions.savings = [
+      book({ entry_reference: depositRef, credit_debit_indicator: 'CRDT', booking_date: '2026-11-19', remittance_information: ['TRANSFERENCIA'], transaction_amount: { amount: '2500.00', currency: 'EUR' } }),
+    ];
+    const { connections: connected } = await connect(h.host);
+    return runSync({ host: h.host, config, connections: asBbva(mapAll(connected)), now: new Date('2026-11-20T10:00:00') });
+  };
+
+  it('does not pair a deposit stamped before the withdrawal left', async () => {
+    // 00:25:50 in Spain (18/11 23:25:50 UTC): the other side of an earlier transfer.
+    const { report } = await sync('140000070000000002261118232550000000');
+    expect(report.ownTransfers).toBe(0);
+    expect(h.activities.stored.map((r) => [r.activityType, r.date])).toEqual([
+      ['WITHDRAWAL', '2026-11-19T01:40:20+01:00'],
+      ['DEPOSIT', '2026-11-19T00:25:50+01:00'],
+    ]);
+  });
+
+  it('pairs it when it arrives after', async () => {
+    // 01:55:00 in Spain (00:55:00 UTC).
+    const { report } = await sync('140000070000000002261119005500000000');
+    expect(report.ownTransfers).toBe(1);
+    expect(h.activities.stored.map((r) => r.activityType)).toEqual(['TRANSFER_OUT', 'TRANSFER_IN']);
+  });
+});
+
 describe('a BBVA movement between midnight and 2:00 in Spain', () => {
   const REF = '140000070000000000261118233000000000'; // 18/11 23:30 UTC = 19/11 00:30 in Spain
 

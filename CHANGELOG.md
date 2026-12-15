@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.13.3] - 2026-12-15
+
+### Fixed
+
+- Un ingreso ya no se empareja como traspaso con una retirada que salió después. Si los dos
+  movimientos llevan la hora del banco y el ingreso va más de un minuto antes, es la otra mitad de
+  un traspaso anterior. Pasaba con dos traspasos iguales en días seguidos: la entrada del primero
+  llegaba el mismo día que salía el segundo y se quedaba con él.
+- Si a uno de los dos le falta la hora, todo sigue como antes. No hay permisos ni hosts nuevos.
+
 ## [1.13.2] - 2026-12-12
 
 ### Fixed

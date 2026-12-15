@@ -495,15 +495,20 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
 
     // 2b. Withdrawal + deposit between two of your accounts without an IBAN → transfer.
     if (detectOwnTransfers && fresh.length > 1) {
-      const candidates: TransferCandidate[] = fresh.map((f, key) => ({
-        key,
-        accountId: f.original.accountId,
-        activityType: f.original.activityType,
-        date: movementDay(String(f.original.date ?? '')),
-        amount: String(f.original.amount ?? ''),
-        currency: f.original.currency ?? '',
-        comment: f.original.comment,
-      }));
+      const candidates: TransferCandidate[] = fresh.map((f, key) => {
+        const date = String(f.original.date ?? '');
+        return {
+          key,
+          accountId: f.original.accountId,
+          activityType: f.original.activityType,
+          date: movementDay(date),
+          // A bare day has no time of its own (see referenceTime).
+          ...(date.length > 10 ? { moment: date } : {}),
+          amount: String(f.original.amount ?? ''),
+          currency: f.original.currency ?? '',
+          comment: f.original.comment,
+        };
+      });
       for (const [outKey, inKey] of findOwnTransferPairs(candidates, { accountTypes })) {
         for (const [key, type] of [
           [outKey, 'TRANSFER_OUT'],
