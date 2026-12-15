@@ -11,12 +11,20 @@ export const OWN_TRANSFER_PATTERN =
 /** Maximum days between the two sides of one transfer (banks book them apart). */
 export const MAX_TRANSFER_GAP_DAYS = 3;
 
+/**
+ * How long before the money leaves it may already show as arrived. Both banks
+ * stamp the two sides of one transfer within a second or so of each other.
+ */
+export const ARRIVAL_TOLERANCE_MS = 60_000;
+
 export interface TransferCandidate {
   /** Caller's handle for the row. */
   key: number;
   accountId: string;
   activityType: string;
   date: string;
+  /** The bank's own timestamp for the movement, when the row carries one. */
+  moment?: string;
   /** Positive decimal string. */
   amount: string;
   currency: string;
@@ -45,14 +53,28 @@ function looksInternal(out: TransferCandidate, incoming: TransferCandidate, cont
 }
 
 /**
+ * Money cannot arrive before it leaves: with the bank's time on both sides, an
+ * incoming side more than ARRIVAL_TOLERANCE_MS earlier belongs to another
+ * transfer (an outgoing one from an earlier day, already stored).
+ */
+function arrivesBeforeLeaving(out: TransferCandidate, incoming: TransferCandidate): boolean {
+  if (!out.moment || !incoming.moment) return false;
+  const left = Date.parse(out.moment);
+  const arrived = Date.parse(incoming.moment);
+  if (Number.isNaN(left) || Number.isNaN(arrived)) return false;
+  return arrived < left - ARRIVAL_TOLERANCE_MS;
+}
+
+/**
  * Finds withdrawals and deposits that are the two sides of one transfer between
  * the user's own synced accounts when the bank gives no counterparty IBAN.
  *
  * A pair needs two different accounts, the same currency and amount, at most
  * `maxGapDays` between the dates, and a sign that it is internal: one side is a
  * credit card account, or a description says "traspaso", "recarga", "pago
- * tarjeta"... Only one-to-one matches are paired; when a movement could pair
- * with more than one, none of them is touched.
+ * tarjeta"... When both sides carry the bank's time, the deposit cannot come
+ * before the withdrawal. Only one-to-one matches are paired; when a movement
+ * could pair with more than one, none of them is touched.
  *
  * Returns [withdrawalKey, depositKey] pairs.
  */
@@ -70,6 +92,7 @@ export function findOwnTransferPairs(
     const a = amountCents(out.amount);
     if (a === null || a === 0 || a !== amountCents(incoming.amount)) return false;
     if (Math.abs(daysBetween(out.date, incoming.date)) > maxGap) return false;
+    if (arrivesBeforeLeaving(out, incoming)) return false;
     return looksInternal(out, incoming, context);
   };
 

@@ -63,6 +63,35 @@ describe('findOwnTransferPairs', () => {
     expect(pairs).toEqual([]);
   });
 
+  it('does not pair a deposit that the bank stamped before the withdrawal', () => {
+    const ctx = { accountTypes: cards };
+    const out = (moment?: string) =>
+      tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', date: '2026-11-19', comment: 'TRASPASO', moment });
+    const deposit = (moment?: string) =>
+      tx({ key: 1, accountId: 'savings', activityType: 'DEPOSIT', date: '2026-11-19', moment });
+    // Arrived at 00:25 but left at 01:40: it is the other side of an earlier transfer.
+    expect(findOwnTransferPairs([out('2026-11-19T01:40:20+01:00'), deposit('2026-11-19T00:25:50+01:00')], ctx)).toEqual([]);
+    // Up to a minute early is still the same transfer.
+    expect(findOwnTransferPairs([out('2026-11-19T01:40:20+01:00'), deposit('2026-11-19T01:39:21+01:00')], ctx)).toEqual([[0, 1]]);
+    expect(findOwnTransferPairs([out('2026-11-19T01:40:20+01:00'), deposit('2026-11-19T09:00:00+01:00')], ctx)).toEqual([[0, 1]]);
+    // Without the bank's time on both sides, nothing changes.
+    expect(findOwnTransferPairs([out('2026-11-19T01:40:20+01:00'), deposit()], ctx)).toEqual([[0, 1]]);
+    expect(findOwnTransferPairs([out(), deposit('2026-11-19T00:25:50+01:00')], ctx)).toEqual([[0, 1]]);
+  });
+
+  it('pairs the right deposit once the impossible one is set aside', () => {
+    const ctx = { accountTypes: cards };
+    const pairs = findOwnTransferPairs(
+      [
+        tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', date: '2026-11-19', comment: 'TRASPASO', moment: '2026-11-19T01:40:20+01:00' }),
+        tx({ key: 1, accountId: 'savings', activityType: 'DEPOSIT', date: '2026-11-19', moment: '2026-11-19T00:25:50+01:00' }),
+        tx({ key: 2, accountId: 'savings', activityType: 'DEPOSIT', date: '2026-11-20', moment: '2026-11-20T00:35:00+01:00' }),
+      ],
+      ctx,
+    );
+    expect(pairs).toEqual([[0, 2]]);
+  });
+
   it('ignores rows that are already transfers or interest', () => {
     const pairs = findOwnTransferPairs(
       [
