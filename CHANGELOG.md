@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.15.0] - 2026-12-16
+
+### Changed
+
+- El informe cuenta aparte los traspasos entre tus cuentas que esperan el nombre del comercio,
+  ordenante o beneficiario:
+  - mientras esperan: «8 movimiento(s) y 13 traspaso(s) todavía sin el nombre…»;
+  - al acabar los 14 días sin nombre, una línea para los movimientos y otra para los traspasos,
+    cada una con su lista. Los redondeos ya no ocupan la lista de los demás.
+- Cuenta como traspaso lo que lo es en Wealthfolio en ese momento, también lo que hayas convertido
+  después. Para saberlo lee la cuenta en Wealthfolio, una vez por sincronización y solo si hay algo
+  en espera que no se acabe de importar. No pide nada al banco. Si no puede leerla, los cuenta con
+  el resto.
+- No hay permisos ni hosts nuevos: usa `activities.search`, que ya tenía.
+
 ## [1.14.0] - 2026-12-15
 
 ### Changed

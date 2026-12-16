@@ -287,14 +287,21 @@ export class FakeActivities {
     Object.assign(row, changes, { isUserModified: true });
   }
 
-  /** Newest first, with the dates in UTC, like Wealthfolio 3.13.1. */
+  /**
+   * Newest first, with the dates in UTC and the add-on's sourceRecordId with the
+   * prefix Wealthfolio stores it with, like Wealthfolio 3.13.1.
+   */
   search = async (page: number, pageSize: number, filters: Record<string, unknown>) => {
     this.searches.push({ page, filters });
     if (this.failSearch) throw hostError('Permission denied: activities.search');
     const accountIds = filters.accountIds as string[];
     const rows = this.stored
       .filter((s) => accountIds.includes(s.accountId))
-      .map((s) => ({ ...s, date: storedDate(String(s.date)) }))
+      .map((s) => ({
+        ...s,
+        date: storedDate(String(s.date)),
+        ...(s.sourceRecordId ? { sourceRecordId: `addon:enable-banking-sync:${s.sourceRecordId}` } : {}),
+      }))
       .sort((a, b) => b.date.localeCompare(a.date));
     return { data: rows.slice(page * pageSize, (page + 1) * pageSize), meta: { totalRowCount: rows.length } };
   };
