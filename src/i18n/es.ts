@@ -183,11 +183,17 @@ export const es = {
     pendingNote: '{{n}} movimiento(s) pendiente(s): se importarán cuando el banco los contabilice.',
     notesWaitingNote:
       '{{n}} movimiento(s) todavía sin el nombre del comercio, ordenante o beneficiario: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la nota.',
+    notesWaitingBothNote:
+      '{{n}} movimiento(s) y {{transfers}} traspaso(s) todavía sin el nombre del comercio, ordenante o beneficiario: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la nota.',
+    notesWaitingTransfersNote:
+      '{{n}} traspaso(s) entre tus cuentas todavía sin el nombre: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la nota.',
     notesWrittenNote: '{{n}} nota(s) actualizada(s) con el nombre delante.',
     notesKeptNote:
       'El banco ya ha mandado el nombre de {{n}} movimiento(s), pero los has cambiado en Wealthfolio y su nota se deja como está: {{list}}.',
     notesWithoutNameNote:
       '{{n}} movimiento(s) se queda(n) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en {{days}} días: {{list}}.',
+    notesWithoutNameTransfersNote:
+      '{{n}} traspaso(s) entre tus cuentas se queda(n) sin el nombre, porque el banco no lo ha mandado en {{days}} días: {{list}}.',
     noteUpdateFailed:
       'No se pudo escribir la nota del movimiento del {{paymentDate}} ({{amount}}): {{detail}}. Se volverá a intentar.',
     notesGivenUpNote:

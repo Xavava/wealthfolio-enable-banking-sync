@@ -56,7 +56,7 @@ persona tiene que crear **su propia** aplicación: sus condiciones no permiten d
 
 ## 2. Instala el add-on
 
-Descarga `wealthfolio-enable-banking-sync-addon-1.14.0.zip` de la página de versiones
+Descarga `wealthfolio-enable-banking-sync-addon-1.15.0.zip` de la página de versiones
 (*Releases*). En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo**
 y selecciona el zip.
 
@@ -70,7 +70,7 @@ Los permisos que pide:
 | Permiso | Para qué |
 | --- | --- |
 | Cuentas (`getAll`) | Listar tus cuentas de Wealthfolio para asociarlas con las del banco |
-| Actividades (`checkImport`, `import`, `update`, `search`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la nota de un movimiento que importó sin él. `update` solo se usa para esa nota y `search` solo para leer antes ese movimiento y no pisar lo que hayas cambiado. El permiso `search` deja leer los movimientos de todas tus cuentas; el add-on solo lo usa en la cuenta de ese movimiento, empezando por los más recientes y hasta llegar a él, y no envía esos datos a ningún sitio. No puede borrar movimientos |
+| Actividades (`checkImport`, `import`, `update`, `search`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la nota de un movimiento que importó sin él. `update` solo se usa para esa nota y `search` solo para leer antes ese movimiento y no pisar lo que hayas cambiado, y para saber cuáles de los que esperan el nombre son ahora traspasos. El permiso `search` deja leer los movimientos de todas tus cuentas; el add-on solo lo usa en la cuenta de esos movimientos, empezando por los más recientes y hasta llegar al más antiguo de ellos, y no envía esos datos a ningún sitio. No puede borrar movimientos |
 | Cartera (`getLatestValuations`) | Leer el saldo de cada cuenta en Wealthfolio para compararlo con el del banco |
 | Secretos | Guardar cifrada la clave privada y el token temporal de acceso |
 | Red (`api.enablebanking.com`) | Hablar con Enable Banking |
@@ -158,9 +158,10 @@ cuadre con el del banco. Si una sincronización de los 14 días siguientes recib
 add-on reescribe la nota con lo que mande entonces el banco, como el resto (`MERCADONA · PAGO CON
 TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los traspasos entre tus
 cuentas también esperan: uno leído a los pocos minutos de hacerse puede llegar sin el nombre.
-Algunos no lo reciben nunca (como los redondeos), y al acabar los 14 días se avisa de ellos como
-del resto. El add-on guarda una lista corta de esos movimientos durante esos 14 días y vuelve a
-leer sus fechas. Solo cambia la
+Algunos no lo reciben nunca (como los redondeos), y al acabar los 14 días se avisa de ellos. El
+informe cuenta los traspasos aparte del resto, según su tipo en Wealthfolio en ese momento: uno que
+conviertas en traspaso cuenta como tal. El add-on guarda una lista corta de esos movimientos
+durante esos 14 días y vuelve a leer sus fechas. Solo cambia la
 nota de los movimientos que importó él, y antes lee cómo están en Wealthfolio. Si en esos días
 editas la nota de uno, la deja como está y el informe lo dice; si le cambias el tipo o la fecha,
 los respeta y pone el nombre en la nota si sigue siendo la del banco. También si lo conviertes en

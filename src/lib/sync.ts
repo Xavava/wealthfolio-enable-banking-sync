@@ -135,6 +135,8 @@ interface AccountWork {
   pending: Record<string, PendingNote>;
   /** Pending payments read again and already in Wealthfolio → their row now and activity. */
   seen: Map<string, { comment: string; activityId?: string }>;
+  /** Movements imported in this sync → the type they were imported with. */
+  importedTypes: Map<string, string>;
   /** The balance was read in this sync, after downloading the movements. */
   balanceRead: boolean;
 }
@@ -172,40 +174,46 @@ function paymentList(notes: PendingNote[]): string {
  */
 async function writePendingNotes(host: SyncHost, entry: AccountWork, today: string): Promise<void> {
   const { account, result } = entry;
+  const accountId = account.wealthfolioAccountId;
   const isNamed = (ref: string) => entry.seen.has(ref) && !entry.unnamed.has(ref);
+  const listed = Object.entries(entry.pending);
 
-  // Read once per account, and only when there is a note to write.
+  // Read the account once, and only when needed: the activities whose note gets the
+  // name, and the type of those still without it (transfers are reported apart),
+  // except the ones imported in this sync, whose type is known.
   let reading: ReturnType<typeof findActivities> | undefined;
   const readActivities = (accountId: string) => {
     if (!reading) {
-      const named = Object.entries(entry.pending).filter(([ref]) => isNamed(ref));
-      const ids = named.map(([ref]) => entry.seen.get(ref)?.activityId).filter((id) => id !== undefined);
-      const from = minDate(named.map(([, note]) => note.date)) ?? today;
-      reading = findActivities(host.activities, accountId, new Set(ids), from);
+      const ids = listed
+        .filter(([ref]) => isNamed(ref))
+        .map(([ref]) => entry.seen.get(ref)?.activityId)
+        .filter((id) => id !== undefined);
+      const refs = listed.map(([ref]) => ref).filter((ref) => !entry.importedTypes.has(ref));
+      const from = minDate(listed.map(([, note]) => note.date)) ?? today;
+      reading = findActivities(host.activities, accountId, new Set(ids), from, new Set(refs));
     }
     return reading;
   };
 
   const written: PendingNote[] = [];
   const kept: PendingNote[] = [];
-  const withoutName: PendingNote[] = [];
+  const withoutName: Array<[string, PendingNote]> = [];
   const givenUp: PendingNote[] = [];
-  for (const [ref, note] of Object.entries(entry.pending)) {
+  for (const [ref, note] of listed) {
     const age = daysBetween(note.date, today);
     const seen = entry.seen.get(ref);
     if (!seen || !isNamed(ref)) {
       // Still without the name: wait, or leave the bank's description for good.
       if (age >= NAME_WAIT_DAYS) {
-        withoutName.push(note);
+        withoutName.push([ref, note]);
         delete entry.pending[ref];
       }
       continue;
     }
     const text = seen.comment;
     const { activityId } = seen;
-    const accountId = account.wealthfolioAccountId;
     try {
-      const activity = activityId && accountId ? (await readActivities(accountId)).get(activityId) : undefined;
+      const activity = activityId && accountId ? (await readActivities(accountId)).byId.get(activityId) : undefined;
       if (!activity) {
         // Wealthfolio did not say which activity it is, or it is no longer in the
         // account: a later sync that reads it again may find it.
@@ -246,23 +254,61 @@ async function writePendingNotes(host: SyncHost, entry: AccountWork, today: stri
       }
     }
   }
+  // Transfers between your accounts (as they are now in Wealthfolio) are reported
+  // apart from the rest. If the account cannot be read, they count as the rest.
+  const waiting = Object.keys(entry.pending);
+  const reported = [...waiting, ...withoutName.map(([ref]) => ref)];
+  const stored =
+    accountId && reported.some((ref) => !entry.importedTypes.has(ref))
+      ? await readActivities(accountId).catch(() => undefined)
+      : undefined;
+  const isTransfer = (ref: string) => {
+    const type = entry.importedTypes.get(ref) ?? stored?.byRef.get(ref)?.activityType;
+    return type === 'TRANSFER_IN' || type === 'TRANSFER_OUT';
+  };
+  const movesWithoutName = withoutName.filter(([ref]) => !isTransfer(ref)).map(([, note]) => note);
+  const transfersWithoutName = withoutName.filter(([ref]) => isTransfer(ref)).map(([, note]) => note);
+  const transfersWaiting = waiting.filter(isTransfer).length;
+  const movesWaiting = waiting.length - transfersWaiting;
+
   result.notesWritten = written.length;
   result.notesWithoutName = withoutName.length;
-  result.notesWaiting = Object.keys(entry.pending).length;
+  result.transfersWithoutName = transfersWithoutName.length;
+  result.notesWaiting = waiting.length;
+  result.transfersWaiting = transfersWaiting;
   if (written.length > 0) result.notes!.push(msg('sync.notesWrittenNote', { n: written.length }));
   if (kept.length > 0) {
     result.notes!.push(msg('sync.notesKeptNote', { n: kept.length, list: paymentList(kept) }));
   }
-  if (withoutName.length > 0) {
+  if (movesWithoutName.length > 0) {
     result.notes!.push(
-      msg('sync.notesWithoutNameNote', { n: withoutName.length, days: NAME_WAIT_DAYS, list: paymentList(withoutName) }),
+      msg('sync.notesWithoutNameNote', {
+        n: movesWithoutName.length,
+        days: NAME_WAIT_DAYS,
+        list: paymentList(movesWithoutName),
+      }),
+    );
+  }
+  if (transfersWithoutName.length > 0) {
+    result.notes!.push(
+      msg('sync.notesWithoutNameTransfersNote', {
+        n: transfersWithoutName.length,
+        days: NAME_WAIT_DAYS,
+        list: paymentList(transfersWithoutName),
+      }),
     );
   }
   if (givenUp.length > 0) {
     result.notes!.push(msg('sync.notesGivenUpNote', { n: givenUp.length, list: paymentList(givenUp) }));
   }
-  if (result.notesWaiting > 0) {
-    result.notes!.push(msg('sync.notesWaitingNote', { n: result.notesWaiting, days: NAME_WAIT_DAYS }));
+  if (movesWaiting > 0 && transfersWaiting > 0) {
+    result.notes!.push(
+      msg('sync.notesWaitingBothNote', { n: movesWaiting, transfers: transfersWaiting, days: NAME_WAIT_DAYS }),
+    );
+  } else if (movesWaiting > 0) {
+    result.notes!.push(msg('sync.notesWaitingNote', { n: movesWaiting, days: NAME_WAIT_DAYS }));
+  } else if (transfersWaiting > 0) {
+    result.notes!.push(msg('sync.notesWaitingTransfersNote', { n: transfersWaiting, days: NAME_WAIT_DAYS }));
   }
 }
 
@@ -413,6 +459,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
           // A new start (another Wealthfolio account) starts without pending notes.
           pending: account.lastSyncedDate ? keptNotes(account.pendingNotes) : {},
           seen: new Map(),
+          importedTypes: new Map(),
           balanceRead: false,
         };
         work.push(entry);
@@ -548,6 +595,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
             else {
               f.work.result.imported += 1;
               const ref = f.original.sourceRecordId ?? '';
+              f.work.importedTypes.set(ref, f.row.activityType);
               const date = movementDay(String(f.row.date ?? ''));
               // Transfers wait too: a transfer read minutes after it was made can come
               // without the other party's name. Round-ups never get one and are reported

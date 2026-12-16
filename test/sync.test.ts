@@ -570,16 +570,19 @@ describe('card payments the bank names later', () => {
         'ref:CARD|2026-11-19|-23.45': { date: '2026-11-19', currency: 'EUR', amount: '23.45' },
       },
     });
+    // Just imported: its type is known without reading Wealthfolio.
+    expect(h.activities.searches).toHaveLength(0);
 
     // Renewing the consent keeps the list.
     const { connections: renewed } = await connect(h.host, first.connections);
     expect(renewed[0].accounts[0].pendingNotes).toEqual(first.connections[0].accounts[0].pendingNotes);
 
-    // Still no name: nothing changes.
+    // Still no name: nothing changes. The account is read once, to tell transfers apart.
     const second = await runSync({ host: h.host, config, connections: renewed, now: new Date('2026-11-21T10:00:00') });
     expect(h.activities.updates).toHaveLength(0);
-    expect(h.activities.searches).toHaveLength(0);
-    expect(second.report.accounts[0]).toMatchObject({ imported: 0, duplicates: 1, notesWaiting: 1 });
+    expect(h.activities.searches).toEqual([{ page: 0, filters: { accountIds: ['wf-checking'] } }]);
+    expect(second.report.accounts[0]).toMatchObject({ imported: 0, duplicates: 1, notesWaiting: 1, transfersWaiting: 0 });
+    expect(notes(second.report.accounts[0])).toMatch(/^1 movimiento\(s\) todavía sin el nombre/);
 
     h.bank.transactions.checking = [cardPayment({ creditor: { name: 'MERCADONA' } })];
     const third = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-11-23T10:00:00') });
@@ -599,11 +602,14 @@ describe('card payments the bank names later', () => {
     expect(third.connections[0].accounts[0].pendingNotes).toBeUndefined();
     expect(third.connections[0].accounts[0].retryFrom).toBeUndefined();
 
-    // Read only from that account, and updated once: later syncs leave it alone.
-    expect(h.activities.searches).toEqual([{ page: 0, filters: { accountIds: ['wf-checking'] } }]);
+    // Read only from that account, once per sync, and updated once: later syncs leave it alone.
+    expect(h.activities.searches).toEqual([
+      { page: 0, filters: { accountIds: ['wf-checking'] } },
+      { page: 0, filters: { accountIds: ['wf-checking'] } },
+    ]);
     await runSync({ host: h.host, config, connections: third.connections, now: new Date('2026-11-24T10:00:00') });
     expect(h.activities.updates).toHaveLength(1);
-    expect(h.activities.searches).toHaveLength(1);
+    expect(h.activities.searches).toHaveLength(2);
   });
 
   describe('when it was changed in Wealthfolio before the name arrives', () => {
@@ -824,7 +830,11 @@ describe('card payments the bank names later', () => {
     const { connections: connected } = await connect(h.host);
     const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(first.report.ownTransfers).toBe(1);
-    expect(first.report.accounts.map((a) => a.notesWaiting)).toEqual([1, 1]);
+    expect(first.report.accounts.map((a) => [a.notesWaiting, a.transfersWaiting])).toEqual([
+      [1, 1],
+      [1, 1],
+    ]);
+    expect(notes(first.report.accounts[1])).toMatch(/1 traspaso\(s\) entre tus cuentas todavía sin el nombre: .*14 días/);
     expect(h.activities.stored.map((r) => r.comment)).toEqual([NAMED, OUT, IN]);
     expect(first.connections[0].accounts.map((a) => Object.keys(a.pendingNotes ?? {}))).toEqual([
       ['ref:RND|2026-11-19|-0.55'],
@@ -852,12 +862,65 @@ describe('card payments the bank names later', () => {
       [0, 1],
     ]);
 
-    // The deposit never gets one: after 14 days it is reported like any other movement.
+    // The deposit never gets one: after 14 days it is reported, apart from the rest.
     const day14 = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-12-03T10:00:00') });
     expect(h.activities.updates).toHaveLength(1);
-    expect(day14.report.accounts[1]).toMatchObject({ notesWithoutName: 1, notesWaiting: 0 });
-    expect(notes(day14.report.accounts[1])).toMatch(/1 movimiento\(s\) se queda\(n\) sin el nombre.*: 19\/11\/2026 0\.55 EUR\./);
+    expect(day14.report.accounts[1]).toMatchObject({ notesWithoutName: 1, transfersWithoutName: 1, notesWaiting: 0 });
+    expect(notes(day14.report.accounts[1])).toBe(
+      '1 traspaso(s) entre tus cuentas se queda(n) sin el nombre, porque el banco no lo ha mandado en 14 días: 19/11/2026 0.55 EUR.',
+    );
     expect(day14.connections[0].accounts.map((a) => a.pendingNotes)).toEqual([undefined, undefined]);
+  });
+
+  it('reports transfers apart from the rest, while they wait and when the wait ends', async () => {
+    const roundUp = { booking_date: '2026-11-19', transaction_amount: { amount: '0.55', currency: 'EUR' } };
+    h.bank.transactions.checking = [
+      cardPayment(),
+      book({ entry_reference: 'RND', remittance_information: ['TRASPASO PROGRAMA TU CUENTA // TRASPASO A CUENTA'], ...roundUp }),
+    ];
+    h.bank.transactions.savings = [
+      book({ entry_reference: 'RNDIN', credit_debit_indicator: 'CRDT', remittance_information: ['TRASPASO PROGRAMA TU CUENTA // TRASPASO DESDE CUENTA'], ...roundUp }),
+    ];
+    const { connections: connected } = await connect(h.host);
+    const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    expect(first.report.accounts[0]).toMatchObject({ notesWaiting: 2, transfersWaiting: 1 });
+    expect(notes(first.report.accounts[0])).toMatch(
+      /1 movimiento\(s\) y 1 traspaso\(s\) todavía sin el nombre del comercio, ordenante o beneficiario: .*14 días/,
+    );
+
+    const second = await runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-21T10:00:00') });
+    expect(second.report.accounts[0]).toMatchObject({ notesWaiting: 2, transfersWaiting: 1 });
+
+    const day14 = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-12-03T10:00:00') });
+    expect(day14.report.accounts[0]).toMatchObject({ notesWithoutName: 2, transfersWithoutName: 1, notesWaiting: 0 });
+    expect(day14.report.accounts[0].notes?.map((n) => textEs(n as Parameters<typeof textEs>[0]))).toEqual([
+      '1 movimiento(s) se queda(n) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en 14 días: 19/11/2026 23.45 EUR.',
+      '1 traspaso(s) entre tus cuentas se queda(n) sin el nombre, porque el banco no lo ha mandado en 14 días: 19/11/2026 0.55 EUR.',
+    ]);
+  });
+
+  it('counts as a transfer what you turned into one in Wealthfolio, and the rest if it cannot read it', async () => {
+    h.bank.transactions.checking = [cardPayment()];
+    const { connections: connected } = await connect(h.host);
+    const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    expect(first.report.accounts[0]).toMatchObject({ notesWaiting: 1, transfersWaiting: 0 });
+
+    h.activities.edit('act-1', { activityType: 'TRANSFER_OUT' });
+    const second = await runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-21T10:00:00') });
+    expect(second.report.accounts[0]).toMatchObject({ notesWaiting: 1, transfersWaiting: 1 });
+    expect(notes(second.report.accounts[0])).toMatch(/^1 traspaso\(s\) entre tus cuentas todavía sin el nombre/);
+
+    // Without the read it cannot tell: it counts with the rest, and nothing fails.
+    h.activities.failSearch = true;
+    const third = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-11-22T10:00:00') });
+    expect(third.report.accounts[0]).toMatchObject({ status: 'ok', notesWaiting: 1, transfersWaiting: 0 });
+    expect(notes(third.report.accounts[0])).toMatch(/^1 movimiento\(s\) todavía sin el nombre/);
+    expect(notes(third.report.accounts[0])).not.toMatch(/No se pudo/);
+
+    h.activities.failSearch = false;
+    const day14 = await runSync({ host: h.host, config, connections: third.connections, now: new Date('2026-12-03T10:00:00') });
+    expect(day14.report.accounts[0]).toMatchObject({ notesWithoutName: 1, transfersWithoutName: 1 });
+    expect(notes(day14.report.accounts[0])).toMatch(/^1 traspaso\(s\) entre tus cuentas se queda\(n\) sin el nombre/);
   });
 });
 

@@ -155,6 +155,10 @@ export interface SyncAccountResult {
   notesWritten?: number;
   /** Movements that stay without the other party's name: the wait ended in this sync. */
   notesWithoutName?: number;
+  /** Of notesWaiting, transfers between your accounts (as they are now in Wealthfolio). */
+  transfersWaiting?: number;
+  /** Of notesWithoutName, transfers between your accounts. */
+  transfersWithoutName?: number;
   /** Movements paired as internal transfers by amount and date (no IBAN). */
   ownTransfers?: number;
   dateFrom?: string;
