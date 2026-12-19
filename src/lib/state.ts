@@ -74,12 +74,11 @@ export interface LinkedAccount {
    */
   history?: { requestedFrom: string; earliest?: string; checkedAt: string };
   /**
-   * Reads of movements the bank accepted on `date` (local YYYY-MM-DD): `count` those
-   * that use up its daily limit and `present` those made telling it that the user is
-   * there, which do not. Balance reads are not counted: the bank keeps them apart.
-   * Not kept on renewal: the bank counts per consent.
+   * Reads of movements the bank accepted on `date` (local YYYY-MM-DD). Balance reads
+   * are not counted: the bank keeps them apart. Not kept on renewal: the bank counts
+   * per consent.
    */
-  reads?: { date: string; count: number; present?: number };
+  reads?: { date: string; count: number };
   /**
    * Movements imported in the last NAME_WAIT_DAYS days without the other party's
    * name (shop, payer or payee), by
@@ -342,26 +341,23 @@ export function toDateOnly(value: Date | string | null | undefined): string | nu
   return Number.isNaN(date.getTime()) ? null : toIsoDate(date);
 }
 
-/** Reads of movements a day PSD2 lets the bank serve without the user present. */
+/**
+ * Reads of movements a day PSD2 lets the bank serve without the user present. Banks
+ * usually tell that by the user's IP address (PSU-IP-Address), which the add-on does not
+ * know. Sending other details, such as the browser, did not help: BBVA and Sabadell
+ * counted those reads too.
+ */
 export const DAILY_READS = 4;
 
-/**
- * Counts one read of the account's movements on `today` (YYYY-MM-DD). `present`: the
- * bank was told that the user is there.
- */
-export function countRead(account: LinkedAccount, today: string, present = false): void {
-  const { count = 0, present: free = 0 } = account.reads?.date === today ? account.reads : {};
-  account.reads = present
-    ? { date: today, count, present: free + 1 }
-    : { date: today, count: count + 1, ...(free > 0 ? { present: free } : {}) };
+/** Counts one read of the account's movements on `today` (YYYY-MM-DD). */
+export function countRead(account: LinkedAccount, today: string): void {
+  const before = account.reads?.date === today ? account.reads.count : 0;
+  account.reads = { date: today, count: before + 1 };
 }
 
-/**
- * Today's reads of the account that has used the most of its daily limit: every sync
- * reads them all. With `present`, the reads that do not use it up.
- */
-export function readsToday(accounts: LinkedAccount[], today: string, kind: 'count' | 'present' = 'count'): number {
-  return Math.max(0, ...accounts.map((a) => (a.reads?.date === today ? (a.reads[kind] ?? 0) : 0)));
+/** Today's reads of the account that has used the most: every sync reads them all. */
+export function readsToday(accounts: LinkedAccount[], today: string): number {
+  return Math.max(0, ...accounts.map((a) => (a.reads?.date === today ? a.reads.count : 0)));
 }
 
 /** Earliest start date accepted; anything before is a typing slip (e.g. year 0026). */

@@ -224,8 +224,6 @@ export function SyncCard({ state }: { state: AddonState }) {
   const today = toIsoDate(new Date());
   const syncedAccounts = synced.map((s) => s.account);
   const reads = readsToday(syncedAccounts, today);
-  // Reads made telling the bank that the user is there: they do not use up the limit.
-  const presentReads = readsToday(syncedAccounts, today, 'present');
   const exhausted = [
     ...new Set(
       synced.filter((s) => readsToday([s.account], today) >= DAILY_READS).map((s) => s.connection.aspsp.name),
@@ -320,9 +318,7 @@ export function SyncCard({ state }: { state: AddonState }) {
       description={
         synced.length > 0 && (
           <span className={exhausted ? 'text-amber-600 dark:text-amber-400' : undefined}>
-            {reads === 0 && presentReads > 0
-              ? t('syncCard.readsPresent', { n: presentReads, max: DAILY_READS })
-              : t('syncCard.readsToday', { n: reads, max: DAILY_READS })}
+            {t('syncCard.readsToday', { n: reads, max: DAILY_READS })}
             {exhausted && ` · ${t('syncCard.readsExhausted', { banks: exhausted })}`}
           </span>
         )

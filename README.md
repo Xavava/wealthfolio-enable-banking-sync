@@ -23,9 +23,7 @@ bank aggregator (PSD2).
 - **Internal transfers**: money you move between two of your synced accounts is recorded as a
   transfer (`TRANSFER_OUT` / `TRANSFER_IN`), not as spending and income.
 - **Balance check**: compares the balance the bank reports with Wealthfolio's.
-- Your data only travels between your computer and `api.enablebanking.com`. When you sync, the add-on
-  also sends it the name of your browser or app and your language, to tell the bank that you are
-  there (see *Limitations*).
+- Your data only travels between your computer and `api.enablebanking.com`.
 
 Requires **Wealthfolio 3.14.0 or later**, the first one that keeps the bank's text in a field of its
 own (*Description*), apart from your notes. On 3.13.1, use version 1.15.0 of the add-on.
@@ -55,7 +53,7 @@ must create **their own** application: its terms do not allow giving access to o
 
 ## 2. Install the add-on
 
-Download `wealthfolio-enable-banking-sync-addon-1.18.0.zip` from the *Releases* page. In
+Download `wealthfolio-enable-banking-sync-addon-1.18.1.zip` from the *Releases* page. In
 Wealthfolio, go to **Settings → Add-ons**, press **Install from file** and select the zip.
 
 > **Important:** in the permissions dialog, under **Network hosts**, tick
@@ -269,11 +267,8 @@ bank.
   about 4 a day per account. Under the *Sync* title you can see how many times the add-on has
   read transactions today ("Bank reads today: 3 of 4"), for the account with the most. If you see
   a rate-limit error, wait until midnight (that is how BBVA and Sabadell work). Balance reads are
-  not part of that count. As it is you who asks for them, the add-on tells the bank that you are
-  there, with the name of your browser or app and your language: according to Enable Banking, such
-  requests do not use up the limit. It only does so if the bank requires nothing else, such as your IP
-  address, which the add-on neither knows nor asks anyone for. *Connected banks* says which is the
-  case for each bank.
+  not part of that count. Those you ask for yourself count too: to tell them apart, banks
+  usually look at the IP address, which the add-on neither knows nor asks anyone for.
 - **History**: many banks only give 90 days of transactions, except right after authorizing (see
   *How much history the bank gives*).
 - Categories are not imported: use Wealthfolio's spending categorization rules.
@@ -311,7 +306,6 @@ Structure:
   `auth.secretKey`.
 - `src/lib/connect.ts`: bank authorization (`/auth` → `/sessions`) and renewal.
 - `src/lib/state.ts`: what is saved, and how what a sync writes is put together with what changed meanwhile.
-- `src/lib/presence.ts`: what the bank is told about whoever syncs, so as not to use up its limit.
 - `src/lib/stored-activities.ts`: reading activities already stored in Wealthfolio.
 - `src/lib/mapping.ts`: conversion of transactions to `ActivityImport`.
 - `src/lib/sync.ts`: download, `checkImport`, `import` and `update` (description of transactions booked without a name), holding back pending and rejected

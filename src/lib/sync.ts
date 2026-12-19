@@ -10,7 +10,6 @@ import {
 } from './enable-banking-client';
 import { mapTransactions, maskIban, movementDay, pendingDate, transactionDate, type TransferLabels } from './mapping';
 import { errorToText, msg, type Msg, type Text } from './messages';
-import { userPresence } from './presence';
 import {
   addDays,
   countRead,
@@ -20,7 +19,6 @@ import {
   isValidStartDate,
   MIN_START_DATE,
   minDate,
-  sameBank,
   toDateOnly,
   toIsoDate,
   type AddonConfig,
@@ -149,50 +147,9 @@ interface AccountWork {
   notices: Msg[];
 }
 
-/** Reads from a bank, telling it that the user is there if the add-on can say what it requires. */
-interface BankReader {
-  read: <T>(request: (headers?: Record<string, string>) => Promise<T>) => Promise<T>;
-  /** Whether the last read told the bank so: those do not use up its daily limit. */
-  present: () => boolean;
-}
-
-function bankReader(client: EnableBankingClient, aspsp: BankConnection['aspsp']): BankReader {
-  let headers: Record<string, string> | undefined;
-  let asked = false;
-  const presence = async () => {
-    try {
-      const bank = (await client.getAspsps(aspsp.country)).find((b) => sameBank(b, aspsp));
-      return bank && userPresence(bank.required_psu_headers).headers;
-    } catch {
-      return undefined; // Without the list, read as before: within the daily limit.
-    }
-  };
-  return {
-    read: async (request) => {
-      if (!asked) headers = await presence();
-      asked = true;
-      if (!headers) return request();
-      try {
-        return await request(headers);
-      } catch (error) {
-        if (!(error instanceof EnableBankingError) || !error.code.startsWith('PSU_HEADER_')) throw error;
-        headers = undefined; // The bank wants something else.
-        return request();
-      }
-    },
-    present: () => headers !== undefined,
-  };
-}
-
 /** Reads the account's balance and stores it. False when the bank gave none usable. */
-async function readBalance(
-  client: EnableBankingClient,
-  reader: BankReader,
-  account: LinkedAccount,
-  now: Date,
-): Promise<boolean> {
-  const balances = await reader.read((headers) => client.getBalances(account.uid, headers));
-  const balance = pickBalance(balances, now.toISOString());
+async function readBalance(client: EnableBankingClient, account: LinkedAccount, now: Date): Promise<boolean> {
+  const balance = pickBalance(await client.getBalances(account.uid), now.toISOString());
   if (!balance) return false;
   account.bankBalance = balance;
   delete account.balanceOutdated;
@@ -398,7 +355,6 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
   // 1. Download booked movements (and the balance) of every mapped account.
   for (const connection of connections) {
     const bank = connection.aspsp.name;
-    const reader = bankReader(client, connection.aspsp);
     for (const account of connection.accounts) {
       if (!account.wealthfolioAccountId) continue;
       // Banks often name every account after its holder, so the report shows the
@@ -462,10 +418,8 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
       );
       let keepWindow = false;
       try {
-        const transactions = await reader.read((headers) =>
-          client.getAllTransactions(account.uid, dateFrom, today, { strategy, headers }),
-        );
-        countRead(account, today, reader.present());
+        const transactions = await client.getAllTransactions(account.uid, dateFrom, today, { strategy });
+        countRead(account, today);
         result.fetched = transactions.length;
 
         if (strategy === 'longest') {
@@ -520,7 +474,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
         // and the user decides whether to spend a read on it.
         if (!account.bankBalance || toDateOnly(account.bankBalance.fetchedAt) !== today) {
           try {
-            entry.balanceRead = await readBalance(client, reader, account, now);
+            entry.balanceRead = await readBalance(client, account, now);
           } catch (error) {
             result.notes!.push(msg('sync.balanceFailed', { detail: errorToText(error) }));
           }
@@ -771,7 +725,6 @@ export async function refreshBalances(options: {
   let updated = 0;
 
   banks: for (const connection of connections) {
-    const reader = bankReader(client, connection.aspsp);
     for (const account of connection.accounts) {
       if (!wanted.has(account.key) || !account.wealthfolioAccountId) continue;
       if (isExpired(connection, now)) {
@@ -779,7 +732,7 @@ export async function refreshBalances(options: {
         continue;
       }
       try {
-        if (await readBalance(client, reader, account, now)) updated += 1;
+        if (await readBalance(client, account, now)) updated += 1;
         else failures.push({ key: account.key, error: msg('sync.balanceMissing') });
       } catch (error) {
         failures.push({ key: account.key, error: errorToText(error) });

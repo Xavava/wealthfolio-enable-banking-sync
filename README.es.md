@@ -24,9 +24,7 @@ bancario regulado (PSD2).
 - **Transferencias internas**: el dinero que mueves entre dos cuentas tuyas sincronizadas se
   registra como transferencia (`TRANSFER_OUT` / `TRANSFER_IN`), no como gasto e ingreso.
 - **Comprobación de saldo**: compara el saldo que da el banco con el de Wealthfolio.
-- Tus datos solo viajan entre tu equipo y `api.enablebanking.com`. Al sincronizar, el add-on le
-  manda también el nombre de tu navegador o aplicación y tu idioma, para indicar al banco que estás
-  delante (ver *Limitaciones*).
+- Tus datos solo viajan entre tu equipo y `api.enablebanking.com`.
 
 Requiere **Wealthfolio 3.14.0 o superior**, la primera que guarda el texto del banco en un campo
 propio (*Descripción*), aparte de tus notas. Con la 3.13.1, usa la versión 1.15.0 del add-on.
@@ -58,7 +56,7 @@ persona tiene que crear **su propia** aplicación: sus condiciones no permiten d
 
 ## 2. Instala el add-on
 
-Descarga `wealthfolio-enable-banking-sync-addon-1.18.0.zip` de la página de versiones
+Descarga `wealthfolio-enable-banking-sync-addon-1.18.1.zip` de la página de versiones
 (*Releases*). En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo**
 y selecciona el zip.
 
@@ -276,10 +274,8 @@ de más al banco.
   unas 4 al día por cuenta. Bajo el título de *Sincronización* verás cuántas veces ha leído hoy
   el add-on los movimientos («Consultas de hoy: 3 de 4»), según la cuenta que más lleve. Si ves
   un error de límite, espera a medianoche (así funcionan BBVA y Sabadell). Las lecturas de saldo
-  no entran en esa cuenta. Como las pides tú, el add-on indica al banco que estás delante, con el
-  nombre de tu navegador o aplicación y tu idioma: según Enable Banking, así no gastan el límite.
-  Solo lo hace si el banco no exige otros datos, como tu dirección IP, que el add-on no conoce ni
-  pregunta a nadie. *Bancos conectados* dice cuál es el caso de cada banco.
+  no entran en esa cuenta. También cuentan las que pides tú: para distinguirlas, los bancos
+  suelen fijarse en la dirección IP, que el add-on no conoce ni pregunta a nadie.
 - **Histórico**: muchos bancos solo dan 90 días de movimientos, salvo justo después de
   autorizar (ver *Cuánto historial da el banco*).
 - No importa categorías: usa las reglas de categorización de gastos de Wealthfolio.
@@ -316,7 +312,6 @@ Estructura:
   envía con `auth.secretKey`.
 - `src/lib/connect.ts`: autorización del banco (`/auth` → `/sessions`) y renovación.
 - `src/lib/state.ts`: lo que se guarda, y cómo se junta lo que escribe una sincronización con lo cambiado mientras tanto.
-- `src/lib/presence.ts`: lo que se dice al banco de quien sincroniza, para no gastar su límite.
 - `src/lib/stored-activities.ts`: lectura de movimientos ya guardados en Wealthfolio.
 - `src/lib/mapping.ts`: conversión de movimientos a `ActivityImport`.
 - `src/lib/sync.ts`: descarga, `checkImport`, `import` y `update` (descripción de movimientos sin nombre), retención de pendientes y rechazados.

@@ -95,11 +95,6 @@ export const es = {
     noSync: 'No sincronizar',
     currencyMismatch: 'La cuenta del banco está en {{bankCurrency}} y la de Wealthfolio en {{wealthfolioCurrency}}.',
     syncedBy: 'Esta cuenta ya se sincroniza con la conexión {{bank}}.',
-    limited:
-      'Este banco deja leer los movimientos unas {{max}} veces al día. Para no contar las tuyas pide {{data}}, y el add-on no manda ese dato.',
-    notLimited:
-      'Al sincronizar, el add-on indica al banco que estás delante, para no gastar las {{max}} consultas diarias.',
-    ipAddress: 'tu dirección IP',
     duplicateTarget: 'Otra cuenta bancaria también se sincroniza con esta cuenta de Wealthfolio.',
     retryFrom: 'Se vuelve a revisar desde el {{date}}',
     importFrom: 'Importar desde',
@@ -140,8 +135,7 @@ export const es = {
     collapsedSummary: 'Última: {{when}} · {{n}} nuevo(s)',
     toCheck: '{{n}} cuenta(s) por revisar',
     readsToday: 'Consultas de hoy: {{n}} de {{max}}',
-    readsPresent: 'Consultas de hoy: {{n}} · contigo delante, no gastan el límite de {{max}}',
-    readsExhausted: '{{banks}} no dejará leer más movimientos hasta medianoche',
+    readsExhausted: 'límite alcanzado en {{banks}} hasta medianoche',
     noticesTitle: 'Avisos ({{n}})',
     closeNotice: 'Cerrar aviso',
     closeNotices: 'Cerrar todos',

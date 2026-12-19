@@ -92,11 +92,6 @@ export const en: Translations = {
     noSync: 'Do not sync',
     currencyMismatch: 'The bank account is in {{bankCurrency}} and the Wealthfolio account in {{wealthfolioCurrency}}.',
     syncedBy: 'This account already syncs through the connection {{bank}}.',
-    limited:
-      'This bank lets transactions be read about {{max}} times a day. Not to count yours it requires {{data}}, which the add-on does not send.',
-    notLimited:
-      'When you sync, the add-on tells the bank that you are there, so as not to use up its {{max}} reads a day.',
-    ipAddress: 'your IP address',
     duplicateTarget: 'Another bank account also syncs into this Wealthfolio account.',
     retryFrom: 'Checked again from {{date}}',
     importFrom: 'Import from',
@@ -136,8 +131,7 @@ export const en: Translations = {
     collapsedSummary: 'Last: {{when}} · {{n}} new',
     toCheck: '{{n}} account(s) to check',
     readsToday: 'Bank reads today: {{n}} of {{max}}',
-    readsPresent: 'Bank reads today: {{n}} · with you there, they do not use up the limit of {{max}}',
-    readsExhausted: '{{banks}} will not give more transactions until midnight',
+    readsExhausted: 'limit reached at {{banks}} until midnight',
     noticesTitle: 'Notices ({{n}})',
     closeNotice: 'Close notice',
     closeNotices: 'Close all',

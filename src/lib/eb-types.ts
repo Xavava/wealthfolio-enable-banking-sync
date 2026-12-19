@@ -20,7 +20,6 @@ export interface EbAspsp {
   psu_types?: string[];
   /** Maximum consent validity, in seconds. */
   maximum_consent_validity?: number;
-  /** Headers needed to tell the bank that the user is present (see `userPresence`). */
   required_psu_headers?: string[];
 }
 
