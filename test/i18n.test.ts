@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { en } from '../src/i18n/en';
 import { es } from '../src/i18n/es';
 import { ADDON_NAME } from '../src/lib/enable-banking-client';
-import { buildComment } from '../src/lib/mapping';
+import { buildDescription } from '../src/lib/mapping';
 import { msg } from '../src/lib/messages';
 import { keysOf, lookup, textEn, textEs } from './i18n';
 
@@ -64,8 +64,8 @@ describe('translations', () => {
       status: 'BOOK',
       booking_date: '2026-10-01',
       creditor_account: { iban: 'ES7921000813610123456789' },
-    } as Parameters<typeof buildComment>[0];
-    expect(buildComment(tx)).toBe('Transferencia a ES79 •••• 6789');
-    expect(buildComment(tx, { from: en.sync.transferFrom, to: en.sync.transferTo })).toBe('Transfer to ES79 •••• 6789');
+    } as Parameters<typeof buildDescription>[0];
+    expect(buildDescription(tx)).toBe('Transferencia a ES79 •••• 6789');
+    expect(buildDescription(tx, { from: en.sync.transferFrom, to: en.sync.transferTo })).toBe('Transfer to ES79 •••• 6789');
   });
 });

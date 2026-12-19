@@ -29,7 +29,7 @@ import {
   type SyncAccountResult,
   type SyncReport,
 } from './state';
-import { canRewriteNote, findActivities } from './stored-activities';
+import { findActivities, nameChange } from './stored-activities';
 import { findOwnTransferPairs, type TransferCandidate } from './transfers';
 
 /** Days re-read before the last sync, to catch movements the bank books late. */
@@ -44,13 +44,13 @@ export const MAX_RETRY_DAYS = 89;
 
 /**
  * Days during which a movement imported without the other party's name gets its
- * note rewritten if the bank sends the name (BBVA has taken up to 12 with card
- * payments). After that it keeps the bank's description and the report says so.
+ * description rewritten if the bank sends the name (BBVA has taken up to 12 with card
+ * payments). After that it keeps the one it has and the report says so.
  */
 export const NAME_WAIT_DAYS = 14;
 
 /**
- * Days after which a note that could not be written is given up, with a warning
+ * Days after which a name that could not be written is given up, with a warning
  * (e.g. the movement was deleted or moved to another account).
  */
 export const NOTE_GIVE_UP_DAYS = 30;
@@ -131,10 +131,10 @@ interface AccountWork {
   keepWindow: boolean;
   /** Movements still without the other party's name in this download. */
   unnamed: Set<string>;
-  /** Notes still to write (the account's list, updated by this sync). */
+  /** Names still to write (the account's list, updated by this sync). */
   pending: Record<string, PendingNote>;
-  /** Pending payments read again and already in Wealthfolio → their row now and activity. */
-  seen: Map<string, { comment: string; activityId?: string }>;
+  /** Pending payments read again and already in Wealthfolio → their text now and activity. */
+  seen: Map<string, { text: string; activityId?: string }>;
   /** Movements imported in this sync → the type they were imported with. */
   importedTypes: Map<string, string>;
   /** The balance was read in this sync, after downloading the movements. */
@@ -167,10 +167,10 @@ function paymentList(notes: PendingNote[]): string {
 }
 
 /**
- * Rewrites the note of movements imported without the other party's name once the
- * bank sends it, within NAME_WAIT_DAYS. Only touches activities the add-on
- * imported itself, and only their note: each one is read first, to send the rest
- * as it is now and to leave alone the notes changed in Wealthfolio meanwhile.
+ * Rewrites the description of movements imported without the other party's name once
+ * the bank sends it, within NAME_WAIT_DAYS. Only touches activities the add-on
+ * imported itself, and only their text (see `nameChange`): each one is read first, to
+ * send the rest as it is now and to leave alone what was changed in Wealthfolio meanwhile.
  */
 async function writePendingNotes(host: SyncHost, entry: AccountWork, today: string): Promise<void> {
   const { account, result } = entry;
@@ -178,7 +178,7 @@ async function writePendingNotes(host: SyncHost, entry: AccountWork, today: stri
   const isNamed = (ref: string) => entry.seen.has(ref) && !entry.unnamed.has(ref);
   const listed = Object.entries(entry.pending);
 
-  // Read the account once, and only when needed: the activities whose note gets the
+  // Read the account once, and only when needed: the activities that get the
   // name, and the type of those still without it (transfers are reported apart),
   // except the ones imported in this sync, whose type is known.
   let reading: ReturnType<typeof findActivities> | undefined;
@@ -210,8 +210,7 @@ async function writePendingNotes(host: SyncHost, entry: AccountWork, today: stri
       }
       continue;
     }
-    const text = seen.comment;
-    const { activityId } = seen;
+    const { text, activityId } = seen;
     try {
       const activity = activityId && accountId ? (await readActivities(accountId)).byId.get(activityId) : undefined;
       if (!activity) {
@@ -223,20 +222,19 @@ async function writePendingNotes(host: SyncHost, entry: AccountWork, today: stri
         }
         continue;
       }
-      if (activity.comment !== text) {
-        if (canRewriteNote(activity, text)) {
-          await host.activities.update({
-            id: activity.id,
-            accountId: activity.accountId,
-            activityType: activity.activityType,
-            activityDate: activity.date,
-            currency: activity.currency,
-            comment: text,
-          });
-          written.push(note);
-        } else {
-          kept.push(note);
-        }
+      const change = nameChange(activity, text);
+      if (change === 'edited') {
+        kept.push(note);
+      } else if (change !== 'named') {
+        await host.activities.update({
+          id: activity.id,
+          accountId: activity.accountId,
+          activityType: activity.activityType,
+          activityDate: activity.date,
+          currency: activity.currency,
+          ...change,
+        });
+        written.push(note);
       }
       delete entry.pending[ref];
     } catch (error) {
@@ -384,7 +382,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
 
       // First sync into this Wealthfolio account: the user must choose the start date.
       // Wealthfolio only recognises a movement already imported from a CSV when every
-      // value matches, comment included, so an overlapping start would duplicate it.
+      // value matches, text included, so an overlapping start would duplicate it.
       if (!account.lastSyncedDate && !account.syncFromConfirmed) {
         result.status = 'blocked';
         result.message = msg('sync.chooseStartDate');
@@ -503,7 +501,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
       account: `${entry.result.bank} · ${entry.result.wealthfolioAccount ?? entry.result.account}`,
       date,
       amount: `${original.activityType} ${original.amount ?? ''} ${original.currency ?? ''}`.trim(),
-      comment: original.comment ?? '',
+      comment: original.description ?? '',
       errors: errors.length > 0 ? errors : [msg('sync.invalidRow')],
     });
   };
@@ -532,10 +530,10 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
       if (isInvalidRow(row)) recordInvalid(owner, original, rowErrors(row));
       else if (isDuplicateRow(row)) {
         owner.result.duplicates += 1;
-        // A payment whose note is pending: Wealthfolio says which activity it is.
+        // A payment whose name is pending: Wealthfolio says which activity it is.
         const ref = original.sourceRecordId ?? '';
         if (owner.pending[ref]) {
-          owner.seen.set(ref, { comment: original.comment ?? '', activityId: row.duplicateOfId || undefined });
+          owner.seen.set(ref, { text: original.description ?? '', activityId: row.duplicateOfId || undefined });
         }
       } else fresh.push({ row, original, work: owner });
     });
@@ -553,7 +551,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
           ...(date.length > 10 ? { moment: date } : {}),
           amount: String(f.original.amount ?? ''),
           currency: f.original.currency ?? '',
-          comment: f.original.comment,
+          description: f.original.description,
         };
       });
       for (const [outKey, inKey] of findOwnTransferPairs(candidates, { accountTypes })) {

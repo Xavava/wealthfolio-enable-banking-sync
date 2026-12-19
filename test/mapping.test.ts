@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseRedirect } from '../src/lib/connect';
 import type { EbTransaction } from '../src/lib/eb-types';
-import { buildComment, mapTransactions, movementDay, toLinkedAccount } from '../src/lib/mapping';
+import { buildDescription, mapTransactions, movementDay, toLinkedAccount } from '../src/lib/mapping';
 
 const OWN_IBAN = 'ES9121000418450200051332';
 const SAVINGS_IBAN = 'ES7921000813610123456789';
@@ -43,9 +43,34 @@ describe('mapTransactions', () => {
       ['WITHDRAWAL', '10.00', 'EUR', '2026-11-03'],
       ['DEPOSIT', '1500.50', 'EUR', '2026-11-03'],
     ]);
-    expect(rows[0].comment).toBe('MERCADONA · Compra tarjeta');
+    expect(rows[0].description).toBe('MERCADONA · Compra tarjeta');
+    // The note is the user's.
+    expect(rows[0]).not.toHaveProperty('comment');
     expect(rows[0]).toMatchObject({ accountId: 'wf-1', isValid: true, isDraft: false });
     expect(rows[0].metadata).toMatchObject({ source: 'enable-banking', bank: 'Banco Test', entryReference: 'A1' });
+  });
+
+  it('keeps the date of the operation, the balance after it and the reference number, if the bank sends them', async () => {
+    const { rows } = await mapTransactions(
+      [
+        tx({
+          entry_reference: 'A1',
+          transaction_date: '2026-11-01',
+          balance_after_transaction: { amount: '-1234.50', currency: 'EUR' },
+          reference_number: ' RF18 0000 ',
+        }),
+        tx({ entry_reference: 'A2', balance_after_transaction: null, reference_number: '' }),
+      ],
+      baseOptions,
+    );
+    expect(rows[0].metadata).toMatchObject({
+      transactionDate: '2026-11-01',
+      balanceAfter: '-1234.50 EUR',
+      referenceNumber: 'RF18 0000',
+    });
+    // The movement keeps its booking day, and what the bank does not send is not stored.
+    expect(rows[0].date).toBe('2026-11-03');
+    expect(Object.keys(rows[1].metadata ?? {})).toEqual(['source', 'bank', 'entryReference', 'bookingDate']);
   });
 
   it('uses the sign of the amount when the indicator is missing', async () => {
@@ -115,10 +140,10 @@ describe('mapTransactions', () => {
   });
 });
 
-describe('buildComment', () => {
+describe('buildDescription', () => {
   it('avoids repeating the counterparty and falls back to the bank code', () => {
-    expect(buildComment(tx({ creditor: { name: 'Netflix' }, remittance_information: 'NETFLIX' }))).toBe('Netflix');
-    expect(buildComment(tx({ bank_transaction_code: { description: 'Comisión mantenimiento' } }))).toBe(
+    expect(buildDescription(tx({ creditor: { name: 'Netflix' }, remittance_information: 'NETFLIX' }))).toBe('Netflix');
+    expect(buildDescription(tx({ bank_transaction_code: { description: 'Comisión mantenimiento' } }))).toBe(
       'Comisión mantenimiento',
     );
   });
@@ -165,10 +190,10 @@ describe('parseRedirect', () => {
   });
 });
 
-describe('buildComment fallbacks', () => {
+describe('buildDescription fallbacks', () => {
   it('describes a bare transfer by the masked counterparty IBAN', () => {
-    expect(buildComment(tx({ creditor_account: { iban: SAVINGS_IBAN } }))).toBe('Transferencia a ES79 •••• 6789');
-    expect(buildComment(tx({ credit_debit_indicator: 'CRDT', debtor_account: { iban: OWN_IBAN } }))).toBe(
+    expect(buildDescription(tx({ creditor_account: { iban: SAVINGS_IBAN } }))).toBe('Transferencia a ES79 •••• 6789');
+    expect(buildDescription(tx({ credit_debit_indicator: 'CRDT', debtor_account: { iban: OWN_IBAN } }))).toBe(
       'Transferencia desde ES91 •••• 1332',
     );
   });
@@ -182,11 +207,11 @@ describe('movements the bank names later (BBVA)', () => {
     remittance_information: ['ABONO DE NOMINA POR TRANSFERENCIA // INGRESO POR NÓMINA O PENSIÓN'],
   });
 
-  it('lists every movement without the other party name, keeping the note the bank gives', async () => {
+  it('lists every movement without the other party name, keeping the description the bank gives', async () => {
     const namedCard = { ...card, entry_reference: 'K2', creditor: { name: 'MERCADONA' } };
     const namedPayroll = { ...payroll, entry_reference: 'N2', debtor: { name: 'ACME SEGUROS SA' } };
     const mapped = await mapTransactions([card, namedCard, payroll, namedPayroll], { ...baseOptions, findUnnamed: true });
-    expect(mapped.rows.map((r) => r.comment)).toEqual([
+    expect(mapped.rows.map((r) => r.description)).toEqual([
       'PAGO CON TARJETA EN SUPERMERCADOS',
       'MERCADONA · PAGO CON TARJETA EN SUPERMERCADOS',
       'ABONO DE NOMINA POR TRANSFERENCIA // INGRESO POR NÓMINA O PENSIÓN',

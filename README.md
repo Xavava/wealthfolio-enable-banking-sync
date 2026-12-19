@@ -25,8 +25,8 @@ bank aggregator (PSD2).
 - **Balance check**: compares the balance the bank reports with Wealthfolio's.
 - Your data only travels between your computer and `api.enablebanking.com`.
 
-Requires **Wealthfolio 3.13.1 or later** (on Windows, earlier versions allow about 1,280
-characters per secret and cannot store the private key, which is longer).
+Requires **Wealthfolio 3.14.0 or later**, the first one that keeps the bank's text in a field of its
+own (*Description*), apart from your notes. On 3.13.1, use version 1.15.0 of the add-on.
 
 Tested with **BBVA** and **Banco de Sabadell** (Spain).
 
@@ -53,7 +53,7 @@ must create **their own** application: its terms do not allow giving access to o
 
 ## 2. Install the add-on
 
-Download `wealthfolio-enable-banking-sync-addon-1.15.0.zip` from the *Releases* page. In
+Download `wealthfolio-enable-banking-sync-addon-1.16.0.zip` from the *Releases* page. In
 Wealthfolio, go to **Settings → Add-ons**, press **Install from file** and select the zip.
 
 > **Important:** in the permissions dialog, under **Network hosts**, tick
@@ -65,7 +65,7 @@ The permissions it asks for:
 | Permission | What for |
 | --- | --- |
 | Accounts (`getAll`) | List your Wealthfolio accounts to pair them with the bank's |
-| Activities (`checkImport`, `import`, `update`, `search`) | Validate and import transactions, and put the shop's, payer's or payee's name in the note of a transaction it imported without it. `update` is only used for that note, and `search` only to read that transaction first and not overwrite what you changed, and to tell which of the transactions waiting for the name are transfers now. The `search` permission allows reading the transactions of all your accounts; the add-on only uses it on the account of those transactions, from the newest back to the oldest of them, and sends that data nowhere. It cannot delete transactions |
+| Activities (`checkImport`, `import`, `update`, `search`) | Validate and import transactions, and put the shop's, payer's or payee's name in the description of a transaction it imported without it. `update` is only used for that, and `search` only to read that transaction first and not overwrite what you changed, and to tell which of the transactions waiting for the name are transfers now. The `search` permission allows reading the transactions of all your accounts; the add-on only uses it on the account of those transactions, from the newest back to the oldest of them, and sends that data nowhere. It cannot delete transactions |
 | Portfolio (`getLatestValuations`) | Read each account's balance in Wealthfolio to compare it with the bank's |
 | Secrets | Store the private key and the short-lived access token encrypted |
 | Network (`api.enablebanking.com`) | Talk to Enable Banking |
@@ -114,11 +114,14 @@ on that bank and authorize again. Account pairings and history are kept.
 | Debit/credit to another of your synced accounts (same IBAN) | `TRANSFER_OUT` / `TRANSFER_IN` (internal) |
 | Debit in one account and a credit of the same amount in another of yours, without IBAN (optional) | `TRANSFER_OUT` / `TRANSFER_IN` (internal), see below |
 | Pending transaction (`PDNG`) | Not imported until the bank books it |
-| Transaction booked without the shop's, payer's or payee's name ("PAGO CON TARJETA EN …", a payroll read the same day), except transfers between your accounts | Imported at once with the bank's description; if the name arrives within 14 days, it is put in front in the note |
+| Transaction booked without the shop's, payer's or payee's name ("PAGO CON TARJETA EN …", a payroll read the same day) | Imported at once with the bank's description; if the name arrives within 14 days, it is put in front in the description |
 
-Each activity's comment carries the counterparty and the description (`MERCADONA · COMPRA TARJ.
-1234`). The bank's details (reference, booking and value dates, transaction code) are kept in the
-activity's metadata.
+The bank's text goes in the activity's **Description**: the counterparty and the remittance
+(`MERCADONA · COMPRA TARJ. 1234`). The **note** is left empty, for you: the add-on never writes in
+it. Categorization rules and the search look at the description too. The bank's details (reference,
+booking and value dates, transaction code and, with the banks that send them, the date of the
+operation, the balance after it and the reference number) are kept in the activity's metadata.
+Wealthfolio has nowhere to show them.
 
 Each activity carries the booking date and, with banks that put it in the transaction's
 reference, the time too. Wealthfolio shows it in your time zone and orders each day's
@@ -147,17 +150,22 @@ Some banks book a transaction before they send the other party's name: BBVA firs
 CON TARJETA EN SUPERMERCADOS" and adds the shop's name days later (it has taken up to 12), and a
 payroll read the same day comes without the payer and with a cut description. Such transactions
 are imported at once with the bank's description, so the balance matches the bank's. If a sync in
-the next 14 days receives the name, the add-on rewrites the note with what the bank sends then,
+the next 14 days receives the name, the add-on rewrites the description with what the bank sends then,
 like the rest (`MERCADONA · PAGO CON TARJETA EN …`); after that it leaves it as it is and the
 report says so. Transfers between your accounts wait too: one read minutes after it was made can
 come without the name. Some never get it (such as round-ups), and are reported when the 14 days are
 over. The report counts transfers apart from the rest, by their type in Wealthfolio at that moment:
 one you turn into a transfer counts as such. The add-on keeps a short list of these transactions
-for those 14 days and reads their dates again. It only changes the note of the transactions it imported itself,
-and first reads them as they are in Wealthfolio. If you edit the note of one in those days, it
-leaves it as it is and the report says so; if you change its type or date, it keeps them and puts
-the name in the note if that is still the bank's. The same goes if you turn it into a transfer:
-the link and the other side stay as they are.
+for those 14 days and reads their dates again. It only changes the description of the transactions
+it imported itself, and first reads them as they are in Wealthfolio. If you edit the description of
+one in those days, it leaves it as it is and the report says so; if you change its type or date, or
+write a note, it keeps them and puts the name in the description if that is still the bank's. The
+same goes if you turn it into a transfer: the link and the other side stay as they are.
+
+Transactions imported by version 1.15.0 or earlier have the bank's text in the note. Wealthfolio
+3.14.0 copied it to the description, and the add-on leaves them as they are. Only when the name
+arrives for one of them does it remove that copy from the note, so that the old text does not stay
+there.
 
 If a transaction was left **pending** or **rejected by Wealthfolio**, the next sync starts at its
 date, even if older, until it gets in. After 89 days it is no longer retried (banks rarely give
@@ -284,7 +292,7 @@ Structure:
   `auth.secretKey`.
 - `src/lib/connect.ts`: bank authorization (`/auth` → `/sessions`) and renewal.
 - `src/lib/mapping.ts`: conversion of transactions to `ActivityImport`.
-- `src/lib/sync.ts`: download, `checkImport`, `import` and `update` (notes of transactions booked without a name), holding back pending and rejected
+- `src/lib/sync.ts`: download, `checkImport`, `import` and `update` (description of transactions booked without a name), holding back pending and rejected
   transactions.
 - `src/lib/transfers.ts`: pairing of transfers without IBAN.
 - `src/lib/balance.ts`: choosing and comparing the balance.

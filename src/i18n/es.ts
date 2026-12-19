@@ -145,8 +145,8 @@ export const es = {
     invalidSummary: '{{n}} movimiento(s) que Wealthfolio no aceptó',
     toastIssues: 'Sincronización con incidencias: {{n}} movimiento(s) nuevo(s)',
     toastImported: '{{n}} movimiento(s) nuevo(s) importado(s)',
-    toastImportedAndNotes: '{{n}} movimiento(s) nuevo(s) importado(s) y {{notes}} nota(s) actualizada(s) con el nombre',
-    toastNotes: 'No hay movimientos nuevos. {{notes}} nota(s) actualizada(s) con el nombre',
+    toastImportedAndNotes: '{{n}} movimiento(s) nuevo(s) importado(s) y {{notes}} descripción(es) actualizada(s) con el nombre',
+    toastNotes: 'No hay movimientos nuevos. {{notes}} descripción(es) actualizada(s) con el nombre',
     toastUpToDate: 'Todo al día: no hay movimientos nuevos',
     toastBalancesUpdated: '{{n}} saldo(s) actualizado(s)',
     toastBalanceFailed: 'No se pudo leer el saldo de {{account}}: {{detail}}',
@@ -182,22 +182,22 @@ export const es = {
       'Hay movimientos pendientes o rechazados del {{holdDate}} que ya no se volverán a consultar (más de {{days}} días). Revísalos a mano.',
     pendingNote: '{{n}} movimiento(s) pendiente(s): se importarán cuando el banco los contabilice.',
     notesWaitingNote:
-      '{{n}} movimiento(s) todavía sin el nombre del comercio, ordenante o beneficiario: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la nota.',
+      '{{n}} movimiento(s) todavía sin el nombre del comercio, ordenante o beneficiario: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la descripción.',
     notesWaitingBothNote:
-      '{{n}} movimiento(s) y {{transfers}} traspaso(s) todavía sin el nombre del comercio, ordenante o beneficiario: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la nota.',
+      '{{n}} movimiento(s) y {{transfers}} traspaso(s) todavía sin el nombre del comercio, ordenante o beneficiario: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la descripción.',
     notesWaitingTransfersNote:
-      '{{n}} traspaso(s) entre tus cuentas todavía sin el nombre: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la nota.',
-    notesWrittenNote: '{{n}} nota(s) actualizada(s) con el nombre delante.',
+      '{{n}} traspaso(s) entre tus cuentas todavía sin el nombre: si el banco lo manda en los {{days}} días siguientes a su fecha, se pondrá delante en la descripción.',
+    notesWrittenNote: '{{n}} descripción(es) actualizada(s) con el nombre delante.',
     notesKeptNote:
-      'El banco ya ha mandado el nombre de {{n}} movimiento(s), pero los has cambiado en Wealthfolio y su nota se deja como está: {{list}}.',
+      'El banco ya ha mandado el nombre de {{n}} movimiento(s), pero los has cambiado en Wealthfolio y su descripción se deja como está: {{list}}.',
     notesWithoutNameNote:
       '{{n}} movimiento(s) se queda(n) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en {{days}} días: {{list}}.',
     notesWithoutNameTransfersNote:
       '{{n}} traspaso(s) entre tus cuentas se queda(n) sin el nombre, porque el banco no lo ha mandado en {{days}} días: {{list}}.',
     noteUpdateFailed:
-      'No se pudo escribir la nota del movimiento del {{paymentDate}} ({{amount}}): {{detail}}. Se volverá a intentar.',
+      'No se pudo escribir la descripción del movimiento del {{paymentDate}} ({{amount}}): {{detail}}. Se volverá a intentar.',
     notesGivenUpNote:
-      'No se ha podido escribir la nota de {{n}} movimiento(s) y se deja de intentar: {{list}}. Escríbela a mano si la quieres.',
+      'No se ha podido poner el nombre en la descripción de {{n}} movimiento(s) y se deja de intentar: {{list}}. Escríbelo a mano si lo quieres.',
     rejectedNote: '{{n}} movimiento(s) rechazado(s) por Wealthfolio: se volverán a intentar en la próxima sincronización.',
     ownTransfersNote: '{{n}} movimiento(s) registrado(s) como traspaso entre tus cuentas.',
     transferFrom: 'Transferencia desde',

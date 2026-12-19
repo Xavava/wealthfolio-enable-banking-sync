@@ -80,10 +80,10 @@ export interface LinkedAccount {
   reads?: { date: string; count: number };
   /**
    * Movements imported in the last NAME_WAIT_DAYS days without the other party's
-   * name (shop, payer or payee; their note is the bank's description), by
+   * name (shop, payer or payee), by
    * `sourceRecordId`, transfers between your accounts included (also those turned
    * into one later). If the bank sends the name in that time
-   * the note is rewritten with it in front, unless it was changed in Wealthfolio;
+   * the description is rewritten with it in front, unless it was changed in Wealthfolio;
    * then, or when the time is over, the entry goes.
    * Absent when none.
    */
@@ -100,7 +100,7 @@ export interface PendingNote {
   // one; the next sync drops it).
   // No activity id: the import result does not carry the stored one (1.7.0 kept a
   // wrong one). The sync that sees the name learns it from Wealthfolio's validation.
-  // No type or time either: the activity is read before its note is rewritten
+  // No type or time either: the activity is read before its text is rewritten
   // (1.12.1 and earlier kept them).
 }
 
@@ -126,6 +126,7 @@ export interface InvalidRowInfo {
   account: string;
   date: string;
   amount: string;
+  /** The bank's text (the row's description; the name is the one saved reports carry). */
   comment: string;
   errors: Text[];
 }
@@ -151,7 +152,7 @@ export interface SyncAccountResult {
   pending?: number;
   /** Movements still without the other party's name that may get it (after this sync). */
   notesWaiting?: number;
-  /** Notes rewritten in this sync with the other party's name. */
+  /** Descriptions rewritten in this sync with the other party's name. */
   notesWritten?: number;
   /** Movements that stay without the other party's name: the wait ended in this sync. */
   notesWithoutName?: number;

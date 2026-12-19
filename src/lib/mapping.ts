@@ -1,5 +1,5 @@
 import type { ActivityImport, ActivityType } from '@wealthfolio/addon-sdk';
-import type { EbAccount, EbTransaction } from './eb-types';
+import type { EbAccount, EbAmount, EbTransaction } from './eb-types';
 import { sha256Hex } from './jwt';
 import type { LinkedAccount } from './state';
 
@@ -224,7 +224,8 @@ export interface TransferLabels {
 
 export const DEFAULT_TRANSFER_LABELS: TransferLabels = { from: 'Transferencia desde', to: 'Transferencia a' };
 
-export function buildComment(tx: EbTransaction, labels: TransferLabels = DEFAULT_TRANSFER_LABELS): string {
+/** The bank's text for a movement: the other party's name and the remittance, else what else it gives. */
+export function buildDescription(tx: EbTransaction, labels: TransferLabels = DEFAULT_TRANSFER_LABELS): string {
   const parts: string[] = [];
   const name = counterpartyName(tx);
   const remittance = remittanceText(tx);
@@ -238,8 +239,8 @@ export function buildComment(tx: EbTransaction, labels: TransferLabels = DEFAULT
     const iban = counterpartyIban(tx);
     if (iban) parts.push(`${isIncoming(tx) ? labels.from : labels.to} ${maskIban(iban)}`);
   }
-  const comment = parts.join(' · ');
-  return comment.length > 500 ? `${comment.slice(0, 497)}...` : comment;
+  const text = parts.join(' · ');
+  return text.length > 500 ? `${text.slice(0, 497)}...` : text;
 }
 
 const INTEREST_PATTERN = /\b(inter[eé]s(es)?|interest)\b/iu;
@@ -267,7 +268,7 @@ export interface MappingOptions {
   transferLabels?: TransferLabels;
   /**
    * List the movements that come without the other party's name in `unnamed`, so
-   * their note can be rewritten if the bank sends the name later.
+   * their description can be rewritten if the bank sends the name later.
    */
   findUnnamed?: boolean;
 }
@@ -288,6 +289,12 @@ export function classify(
   return { activityType: incoming ? 'DEPOSIT' : 'WITHDRAWAL' };
 }
 
+/** "1234.56 EUR", or undefined when the bank gives no amount. */
+function amountText(value?: EbAmount | null): string | undefined {
+  const amount = String(value?.amount ?? '').trim();
+  return amount ? `${amount} ${value?.currency ?? ''}`.trim() : undefined;
+}
+
 function compact<T extends Record<string, unknown>>(value: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(value).filter(([, v]) => v !== undefined && v !== null && v !== ''),
@@ -304,7 +311,7 @@ export interface MappedTransactions {
   skipped: SkippedTransaction[];
   /**
    * `sourceRecordId` of the movements still without the other party's name (only
-   * with `findUnnamed`). Their note is the bank's description.
+   * with `findUnnamed`).
    */
   unnamed: Set<string>;
 }
@@ -382,7 +389,8 @@ export async function mapTransactions(
       symbol: '',
       amount,
       currency,
-      comment: buildComment(tx, options.transferLabels),
+      // The bank's text. The note (`comment`) is the user's: none is sent.
+      description: buildDescription(tx, options.transferLabels),
       sourceRecordId,
       metadata: compact({
         source: 'enable-banking',
@@ -391,11 +399,15 @@ export async function mapTransactions(
         transactionId: tx.transaction_id ?? undefined,
         bookingDate: tx.booking_date ?? undefined,
         valueDate: tx.value_date ?? undefined,
+        transactionDate: tx.transaction_date ?? undefined,
         // When the bank says it happened, also when that is another day.
         referenceMoment: referenceMoment(tx, options.bankName) ?? undefined,
         counterparty: counterpartyName(tx) || undefined,
         bankTransactionCode: tx.bank_transaction_code?.description ?? undefined,
         merchantCategoryCode: tx.merchant_category_code ?? undefined,
+        // Not every bank sends these two.
+        balanceAfter: amountText(tx.balance_after_transaction),
+        referenceNumber: tx.reference_number?.trim() || undefined,
       }),
       isValid: true,
       isDraft: false,

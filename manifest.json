@@ -1,12 +1,12 @@
 {
   "id": "enable-banking-sync",
   "name": "Enable Banking Sync for Wealthfolio",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Sync your bank account transactions with one click through Enable Banking (PSD2)",
   "author": "Abel Marin",
   "main": "dist/addon.js",
-  "sdkVersion": "3.13.1",
-  "minWealthfolioVersion": "3.13.1",
+  "sdkVersion": "3.14.0",
+  "minWealthfolioVersion": "3.14.0",
   "enabled": true,
   "contributes": {
     "routes": [
@@ -33,8 +33,8 @@
   },
   "hostDependencies": {
     "@tanstack/react-query": "^5.90.0",
-    "@wealthfolio/addon-sdk": "^3.13.1",
-    "@wealthfolio/ui": "^3.13.1",
+    "@wealthfolio/addon-sdk": "^3.14.0",
+    "@wealthfolio/ui": "^3.14.0",
     "date-fns": "^4.1.0",
     "lucide-react": "^1.70.0",
     "react": "^19.2.0",
@@ -57,7 +57,7 @@
         "update",
         "search"
       ],
-      "purpose": "Validate and import the transactions downloaded from the bank, without duplicating the ones already imported, and put the other party's name (shop, payer or payee) in the note of a transaction it imported without it, if the bank sends it later. Before that it reads the transaction, so it leaves alone a note you have changed, and it reads those still waiting for the name to report transfers between your accounts apart"
+      "purpose": "Validate and import the transactions downloaded from the bank, without duplicating the ones already imported, and put the other party's name (shop, payer or payee) in the description of a transaction it imported without it, if the bank sends it later. Before that it reads the transaction, so it leaves alone a description you have changed, and it reads those still waiting for the name to report transfers between your accounts apart"
     },
     {
       "category": "portfolio",

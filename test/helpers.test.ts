@@ -20,7 +20,7 @@ describe('findOwnTransferPairs', () => {
   it('pairs a withdrawal and a deposit into a credit card account', () => {
     const pairs = findOwnTransferPairs(
       [
-        tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', comment: 'CARGO' }),
+        tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', description: 'CARGO' }),
         tx({ key: 1, accountId: 'card', activityType: 'DEPOSIT', date: '2026-11-05', amount: '100' }),
       ],
       { accountTypes: cards },
@@ -29,8 +29,8 @@ describe('findOwnTransferPairs', () => {
   });
 
   it('pairs cash accounts only when a description says it is internal', () => {
-    const rows = (comment?: string) => [
-      tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', comment }),
+    const rows = (description?: string) => [
+      tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', description }),
       tx({ key: 1, accountId: 'prepaid', activityType: 'DEPOSIT' }),
     ];
     expect(findOwnTransferPairs(rows('RECARGA TARJETA PREPAGO'), { accountTypes: cards })).toEqual([[0, 1]]);
@@ -42,7 +42,7 @@ describe('findOwnTransferPairs', () => {
   });
 
   it('requires different accounts, same currency and amount, and at most 3 days apart', () => {
-    const base = tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', comment: 'TRASPASO' });
+    const base = tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', description: 'TRASPASO' });
     const ctx = { accountTypes: cards };
     expect(findOwnTransferPairs([base, tx({ key: 1, accountId: 'checking', activityType: 'DEPOSIT' })], ctx)).toEqual([]);
     expect(findOwnTransferPairs([base, tx({ key: 1, accountId: 'savings', activityType: 'DEPOSIT', currency: 'USD' })], ctx)).toEqual([]);
@@ -54,7 +54,7 @@ describe('findOwnTransferPairs', () => {
   it('leaves ambiguous matches alone', () => {
     const pairs = findOwnTransferPairs(
       [
-        tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', comment: 'TRASPASO' }),
+        tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', description: 'TRASPASO' }),
         tx({ key: 1, accountId: 'savings', activityType: 'DEPOSIT' }),
         tx({ key: 2, accountId: 'card', activityType: 'DEPOSIT' }),
       ],
@@ -66,7 +66,7 @@ describe('findOwnTransferPairs', () => {
   it('does not pair a deposit that the bank stamped before the withdrawal', () => {
     const ctx = { accountTypes: cards };
     const out = (moment?: string) =>
-      tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', date: '2026-11-19', comment: 'TRASPASO', moment });
+      tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', date: '2026-11-19', description: 'TRASPASO', moment });
     const deposit = (moment?: string) =>
       tx({ key: 1, accountId: 'savings', activityType: 'DEPOSIT', date: '2026-11-19', moment });
     // Arrived at 00:25 but left at 01:40: it is the other side of an earlier transfer.
@@ -83,7 +83,7 @@ describe('findOwnTransferPairs', () => {
     const ctx = { accountTypes: cards };
     const pairs = findOwnTransferPairs(
       [
-        tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', date: '2026-11-19', comment: 'TRASPASO', moment: '2026-11-19T01:40:20+01:00' }),
+        tx({ key: 0, accountId: 'checking', activityType: 'WITHDRAWAL', date: '2026-11-19', description: 'TRASPASO', moment: '2026-11-19T01:40:20+01:00' }),
         tx({ key: 1, accountId: 'savings', activityType: 'DEPOSIT', date: '2026-11-19', moment: '2026-11-19T00:25:50+01:00' }),
         tx({ key: 2, accountId: 'savings', activityType: 'DEPOSIT', date: '2026-11-20', moment: '2026-11-20T00:35:00+01:00' }),
       ],
@@ -95,7 +95,7 @@ describe('findOwnTransferPairs', () => {
   it('ignores rows that are already transfers or interest', () => {
     const pairs = findOwnTransferPairs(
       [
-        tx({ key: 0, accountId: 'checking', activityType: 'TRANSFER_OUT', comment: 'TRASPASO' }),
+        tx({ key: 0, accountId: 'checking', activityType: 'TRANSFER_OUT', description: 'TRASPASO' }),
         tx({ key: 1, accountId: 'card', activityType: 'INTEREST' }),
       ],
       { accountTypes: cards },

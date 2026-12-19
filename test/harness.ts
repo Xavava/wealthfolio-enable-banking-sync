@@ -168,13 +168,15 @@ export class FakeEnableBanking {
   };
 }
 
+type StoredActivity = ActivityImport & { isUserModified?: boolean };
+
 /**
  * In-memory Wealthfolio activities store with sourceRecordId duplicate detection.
  * It offers only checkImport, import, update and search, the functions the manifest
  * declares: calling anything else (e.g. getAll) fails the test.
  */
 export class FakeActivities {
-  stored: Array<ActivityImport & { isUserModified?: boolean }> = [];
+  stored: Array<StoredActivity> = [];
   failImport = false;
   /** Rows checkImport rejects. */
   rejectInCheck: (row: ActivityImport) => boolean = () => false;
@@ -273,7 +275,10 @@ export class FakeActivities {
     if (this.failUpdate) throw hostError('Cannot change the type of a linked transfer leg');
     const row = this.stored.find((s) => s.id === activity.id);
     if (!row) throw hostError('Activity not found');
-    if (typeof activity.comment === 'string') row.comment = activity.comment;
+    // Like Wealthfolio 3.14.0: what is left out stays, and null or a blank text clears it.
+    for (const field of ['comment', 'description'] as const) {
+      if (activity[field] !== undefined) row[field] = (activity[field] as string | null)?.trim() || undefined;
+    }
     row.activityType = activity.activityType as ActivityImport['activityType'];
     row.date = activity.activityDate as string;
     row.isUserModified = true;
@@ -281,7 +286,7 @@ export class FakeActivities {
   };
 
   /** A change made in Wealthfolio, which marks the activity as modified. */
-  edit(id: string, changes: Partial<ActivityImport>) {
+  edit(id: string, changes: Partial<StoredActivity>) {
     const row = this.stored.find((s) => s.id === id);
     if (!row) throw new Error(`no activity ${id}`);
     Object.assign(row, changes, { isUserModified: true });
