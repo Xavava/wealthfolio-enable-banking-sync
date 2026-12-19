@@ -2,19 +2,24 @@ import type { Account } from '@wealthfolio/addon-sdk';
 import { Alert, AlertDescription, Badge, Button, Input } from '@wealthfolio/ui';
 import { RotateCcw, Unplug } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { connectionName } from '../lib/connect';
 import { maskIban } from '../lib/mapping';
+import { userPresence } from '../lib/presence';
 import {
   addDays,
+  DAILY_READS,
   daysLeft,
   isExpired,
   isValidStartDate,
   MIN_START_DATE,
+  sameBank,
   toIsoDate,
   type BankConnection,
   type LinkedAccount,
 } from '../lib/state';
 import {
   useAddonCtx,
+  useBanks,
   useClient,
   useLastDayFromElsewhere,
   useUpdateConnections,
@@ -40,6 +45,25 @@ function ConsentBadge({ connection }: { connection: BankConnection }) {
     <Badge variant="success-subtle">
       {t('connections.validUntil', { date: formatDay(toIsoDate(new Date(connection.validUntil))) })}
     </Badge>
+  );
+}
+
+/** Whether the reads from a bank use up its daily limit, and why. */
+function DailyLimit({ state, aspsp }: { state: AddonState; aspsp: BankConnection['aspsp'] }) {
+  const { t } = useText();
+  const banks = useBanks(state, aspsp.country);
+  const bank = banks.data?.find((b) => sameBank(b, aspsp));
+  if (!bank) return null;
+  const { missing } = userPresence(bank.required_psu_headers);
+  const names = missing.map((name) =>
+    name.toLowerCase() === 'psu-ip-address' ? t('connections.ipAddress') : name,
+  );
+  return (
+    <p className="text-muted-foreground mb-2 text-xs">
+      {missing.length > 0
+        ? t('connections.limited', { max: DAILY_READS, data: names.join(', ') })
+        : t('connections.notLimited', { max: DAILY_READS })}
+    </p>
   );
 }
 
@@ -153,12 +177,15 @@ function AccountRow({
   account,
   wfAccounts,
   duplicateTarget,
+  syncedBy,
   onChange,
   onChooseTarget,
 }: {
   account: LinkedAccount;
   wfAccounts: Account[];
   duplicateTarget: boolean;
+  /** Another connection, of somebody else's login, that already syncs this same account. */
+  syncedBy?: string;
   onChange: (patch: Partial<LinkedAccount>) => void;
   onChooseTarget: (wealthfolioAccountId: string | null) => void;
 }) {
@@ -188,6 +215,7 @@ function AccountRow({
           aria-label={t('connections.targetLabel', { account: title })}
           value={account.wealthfolioAccountId ?? ''}
           onChange={(e) => onChooseTarget(e.target.value || null)}
+          disabled={Boolean(syncedBy) && !account.wealthfolioAccountId}
         >
           <option value="">{t('connections.noSync')}</option>
           {sorted.map((wf) => (
@@ -201,6 +229,9 @@ function AccountRow({
             {t('connections.currencyMismatch', { bankCurrency: account.currency, wealthfolioCurrency: target.currency })}
           </p>
         )}
+        {syncedBy && (
+          <p className="text-muted-foreground text-xs">{t('connections.syncedBy', { bank: syncedBy })}</p>
+        )}
         {duplicateTarget && (
           <p className="text-xs text-amber-600 dark:text-amber-400">{t('connections.duplicateTarget')}</p>
         )}
@@ -210,7 +241,7 @@ function AccountRow({
           <p className="text-muted-foreground text-xs">
             {t('connections.importsFrom', { date: formatDay(account.syncFrom) })}
           </p>
-        ) : (
+        ) : syncedBy && !account.wealthfolioAccountId ? null : (
           <>
             <StartDateInput
               account={account}
@@ -238,7 +269,7 @@ export function ConnectionsCard({
   onReconnect,
 }: {
   state: AddonState;
-  onReconnect: (aspsp: { name: string; country: string }) => void;
+  onReconnect: (connection: BankConnection) => void;
 }) {
   const ctx = useAddonCtx();
   const { t, errorText } = useText();
@@ -258,6 +289,13 @@ export function ConnectionsCard({
     for (const a of c.accounts)
       if (a.wealthfolioAccountId)
         targetCounts.set(a.wealthfolioAccountId, (targetCounts.get(a.wealthfolioAccountId) ?? 0) + 1);
+
+  const syncedBy = (connection: BankConnection, key: string) => {
+    const other = state.connections.find(
+      (c) => c.sessionId !== connection.sessionId && c.accounts.some((a) => a.key === key && a.wealthfolioAccountId),
+    );
+    return other && connectionName(other, state.connections);
+  };
 
   const linked = state.connections.flatMap((c) => c.accounts).filter((a) => a.wealthfolioAccountId);
   const attention =
@@ -325,7 +363,7 @@ export function ConnectionsCard({
         <div key={connection.sessionId} className="rounded-lg border p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold">{connection.aspsp.name}</span>
+              <span className="font-semibold">{connectionName(connection, state.connections)}</span>
               <ConsentBadge connection={connection} />
             </div>
             {confirming === connection.sessionId ? (
@@ -340,7 +378,7 @@ export function ConnectionsCard({
               </div>
             ) : (
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => onReconnect(connection.aspsp)}>
+                <Button size="sm" variant="outline" onClick={() => onReconnect(connection)}>
                   <RotateCcw className="size-4" /> {t('connections.renew')}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => setConfirming(connection.sessionId)}>
@@ -349,6 +387,7 @@ export function ConnectionsCard({
               </div>
             )}
           </div>
+          <DailyLimit state={state} aspsp={connection.aspsp} />
           {connection.accounts.map((account) => (
             <AccountRow
               key={account.key}
@@ -357,6 +396,7 @@ export function ConnectionsCard({
               duplicateTarget={
                 Boolean(account.wealthfolioAccountId) && (targetCounts.get(account.wealthfolioAccountId!) ?? 0) > 1
               }
+              syncedBy={syncedBy(connection, account.key)}
               onChange={(patch) => updateAccount(connection.sessionId, account.key, patch)}
               onChooseTarget={(id) => chooseTarget(connection.sessionId, account, id)}
             />

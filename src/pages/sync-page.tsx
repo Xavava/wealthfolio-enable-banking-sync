@@ -7,12 +7,13 @@ import { SyncCard } from '../components/sync-card';
 import { useText } from '../i18n';
 import { isConfigured, useAddonState, useHostApproved } from '../hooks/use-addon-data';
 import { ADDON_NAME } from '../lib/enable-banking-client';
+import type { BankConnection } from '../lib/state';
 
 export function SyncPage() {
   const { t, errorText } = useText();
   const { data: state, isLoading, error } = useAddonState();
   const hostApproved = useHostApproved();
-  const [reconnect, setReconnect] = useState<{ name: string; country: string } | null>(null);
+  const [reconnect, setReconnect] = useState<BankConnection | null>(null);
 
   return (
     <Page>
@@ -40,8 +41,8 @@ export function SyncPage() {
               {isConfigured(state) && (
                 <ConnectionsCard
                   state={state}
-                  onReconnect={(aspsp) => {
-                    setReconnect(aspsp);
+                  onReconnect={(connection) => {
+                    setReconnect(connection);
                     requestAnimationFrame(() =>
                       document.getElementById('connect-bank')?.scrollIntoView({ behavior: 'smooth' }),
                     );
@@ -51,7 +52,7 @@ export function SyncPage() {
               {isConfigured(state) && (
                 <div id="connect-bank">
                 <ConnectBankCard
-                  key={reconnect ? `${reconnect.country}-${reconnect.name}` : 'new'}
+                  key={reconnect?.sessionId ?? 'new'}
                   state={state}
                   reconnect={reconnect}
                   onReconnectHandled={() => setReconnect(null)}

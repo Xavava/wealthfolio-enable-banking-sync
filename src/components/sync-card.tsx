@@ -9,6 +9,7 @@ import type { Text } from '../lib/messages';
 import { matchReportRows, notesWritten, syncOutcome } from '../lib/report';
 import {
   DAILY_READS,
+  MAX_NOTICES,
   mergeSynced,
   readsToday,
   store,
@@ -25,12 +26,14 @@ import {
   useAddonCtx,
   useHostApproved,
   useUpdateConnections,
+  useUpdateNotices,
   useValuations,
   useWealthfolioAccounts,
   type AddonState,
 } from '../hooks/use-addon-data';
 import { BalanceLine, balanceCheck, HistoryLine } from './account-status';
 import { CollapsibleCard } from './collapsible-card';
+import { Notices } from './notices';
 
 function StatusBadge({ status }: { status: SyncStatus }) {
   const { t } = useText();
@@ -182,6 +185,7 @@ export function SyncCard({ state }: { state: AddonState }) {
   const { t, render, errorText, formatWhen } = useText();
   const queryClient = useQueryClient();
   const updateConnections = useUpdateConnections();
+  const updateNotices = useUpdateNotices();
   const hostApproved = useHostApproved();
   const wfAccounts = useWealthfolioAccounts();
   const [running, setRunning] = useState(false);
@@ -217,10 +221,16 @@ export function SyncCard({ state }: { state: AddonState }) {
   const busy = running || refreshing;
   // Without internet access a sync would only replace the last result with errors.
   const disabled = busy || hostApproved === false;
-  const reads = readsToday(
-    synced.map((s) => s.account),
-    toIsoDate(new Date()),
-  );
+  const today = toIsoDate(new Date());
+  const syncedAccounts = synced.map((s) => s.account);
+  const reads = readsToday(syncedAccounts, today);
+  // Reads made telling the bank that the user is there: they do not use up the limit.
+  const presentReads = readsToday(syncedAccounts, today, 'present');
+  const exhausted = [
+    ...new Set(
+      synced.filter((s) => readsToday([s.account], today) >= DAILY_READS).map((s) => s.connection.aspsp.name),
+    ),
+  ].join(', ');
 
   const refresh = async () => {
     if (busy || outdated.length === 0) return;
@@ -259,7 +269,7 @@ export function SyncCard({ state }: { state: AddonState }) {
     setError(null);
     setProgress(t('syncCard.preparing'));
     try {
-      const { report: next, connections } = await runSync({
+      const { report: next, notices, connections } = await runSync({
         host: ctx.api,
         config: state.config,
         connections: state.connections,
@@ -269,6 +279,7 @@ export function SyncCard({ state }: { state: AddonState }) {
         transferLabels: { from: t('sync.transferFrom'), to: t('sync.transferTo') },
       });
       await updateConnections((current) => mergeSynced(current, state.connections, connections));
+      if (notices.length > 0) await updateNotices((current) => [...notices, ...current].slice(0, MAX_NOTICES));
       await store.saveLastReport(ctx.api.storage, next);
       queryClient.setQueryData<AddonState>(QK.state, (old) => (old ? { ...old, lastReport: next } : old));
       await queryClient.invalidateQueries({ queryKey: QK.valuations });
@@ -308,9 +319,11 @@ export function SyncCard({ state }: { state: AddonState }) {
       summary={report ? t('syncCard.collapsedSummary', { when: formatWhen(report.finishedAt), n: report.imported }) : undefined}
       description={
         synced.length > 0 && (
-          <span className={reads >= DAILY_READS ? 'text-amber-600 dark:text-amber-400' : undefined}>
-            {t('syncCard.readsToday', { n: reads, max: DAILY_READS })}
-            {reads >= DAILY_READS && ` · ${t('syncCard.readsExhausted')}`}
+          <span className={exhausted ? 'text-amber-600 dark:text-amber-400' : undefined}>
+            {reads === 0 && presentReads > 0
+              ? t('syncCard.readsPresent', { n: presentReads, max: DAILY_READS })
+              : t('syncCard.readsToday', { n: reads, max: DAILY_READS })}
+            {exhausted && ` · ${t('syncCard.readsExhausted', { banks: exhausted })}`}
           </span>
         )
       }
@@ -342,6 +355,10 @@ export function SyncCard({ state }: { state: AddonState }) {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+      <Notices
+        notices={state.notices}
+        onClose={(ids) => void updateNotices((current) => current.filter((notice) => !ids.includes(notice.id)))}
+      />
       {report && !running && <ReportSummary report={report} />}
       {report?.importError && !running && (
         <Alert variant="destructive">

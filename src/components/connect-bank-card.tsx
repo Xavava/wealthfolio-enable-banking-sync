@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   AlertDescription,
@@ -7,15 +7,21 @@ import {
 } from '@wealthfolio/ui';
 import { Landmark, LoaderCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { addConnection, completeBankAuthorization, maxConsentDays, startBankAuthorization } from '../lib/connect';
-import type { EbAspsp } from '../lib/eb-types';
-import { addDays, store, toIsoDate } from '../lib/state';
+import {
+  addConnection,
+  completeBankAuthorization,
+  connectionName,
+  maxConsentDays,
+  startBankAuthorization,
+} from '../lib/connect';
+import { NetworkBlockedError } from '../lib/enable-banking-client';
+import { addDays, sameBank, store, toIsoDate, type BankConnection } from '../lib/state';
 import {
   QK,
   useAddonCtx,
   useApplication,
+  useBanks,
   useClient,
-  useHostApproved,
   useUpdateConnections,
   type AddonState,
 } from '../hooks/use-addon-data';
@@ -44,8 +50,8 @@ export function ConnectBankCard({
   onReconnectHandled,
 }: {
   state: AddonState;
-  /** Bank to preselect when renewing an expired consent. */
-  reconnect?: { name: string; country: string } | null;
+  /** Connection to renew, if any. */
+  reconnect?: BankConnection | null;
   onReconnectHandled?: () => void;
 }) {
   const ctx = useAddonCtx();
@@ -54,7 +60,6 @@ export function ConnectBankCard({
   const queryClient = useQueryClient();
   const client = useClient(state);
   const application = useApplication(state);
-  const hostApproved = useHostApproved();
   const updateConnections = useUpdateConnections();
 
   const [country, setCountry] = useState(state.config.country || 'ES');
@@ -73,24 +78,15 @@ export function ConnectBankCard({
 
   useEffect(() => {
     if (reconnect) {
-      setCountry(reconnect.country);
-      setBankName(reconnect.name);
+      setCountry(reconnect.aspsp.country);
+      setBankName(reconnect.aspsp.name);
       setFilter('');
     }
   }, [reconnect]);
 
-  const aspsps = useQuery<EbAspsp[]>({
-    queryKey: QK.aspsps(state.config.applicationId, country),
-    queryFn: async () => {
-      const list = await client!.getAspsps(country);
-      return list
-        .filter((a) => !a.psu_types || a.psu_types.includes('personal'))
-        .sort((a, b) => a.name.localeCompare(b.name));
-    },
-    enabled: Boolean(client) && hostApproved === true,
-    staleTime: 60 * 60 * 1000,
-    retry: false,
-  });
+  const aspsps = useBanks(state, country);
+  // Wealthfolio did not let the list through: it may be too long, in any country.
+  const byHand = aspsps.error instanceof NetworkBlockedError;
 
   const visibleBanks = useMemo(() => {
     const term = filter.trim().toLowerCase();
@@ -99,6 +95,7 @@ export function ConnectBankCard({
   }, [aspsps.data, filter]);
 
   const selectedBank = aspsps.data?.find((a) => a.name === bankName);
+  const bank = byHand && bankName.trim() ? { name: bankName.trim(), country } : selectedBank;
   const maxDays = maxConsentDays(selectedBank);
   useEffect(() => {
     setConsentDays(Math.min(maxDays, 180));
@@ -107,14 +104,15 @@ export function ConnectBankCard({
   const pending = state.pending;
 
   const start = async () => {
-    if (!client || !selectedBank) return;
+    if (!client || !bank) return;
     setError(null);
     setBusy('start');
     try {
       const authorization = await startBankAuthorization(client, {
-        aspsp: { name: selectedBank.name, country: selectedBank.country },
+        aspsp: { name: bank.name, country: bank.country },
         consentDays: Math.max(1, Math.min(consentDays, maxDays)),
         redirectUrl,
+        renews: reconnect && sameBank(reconnect.aspsp, bank) ? reconnect.sessionId : undefined,
       });
       await store.savePending(ctx.api.storage, authorization);
       await store.saveConfig(ctx.api.storage, { ...state.config, country, redirectUrl });
@@ -136,10 +134,10 @@ export function ConnectBankCard({
       const added = await completeBankAuthorization(client, pending, redirectInput, defaultSyncFrom);
       let result!: ReturnType<typeof addConnection>;
       await updateConnections((current) => {
-        result = addConnection(current, added);
+        result = addConnection(current, added, pending.renews);
         return result.connections;
       });
-      const { replaced } = result;
+      const { replaced, connection, connections } = result;
       await store.clearPending(ctx.api.storage);
       if (replaced && replaced.sessionId !== added.sessionId) {
         // Best effort: revoke the superseded session.
@@ -148,9 +146,9 @@ export function ConnectBankCard({
       await queryClient.invalidateQueries({ queryKey: QK.state });
       setRedirectInput('');
       onReconnectHandled?.();
-      ctx.api.toast.success(
-        t('connect.connectedToast', { bank: added.aspsp.name, n: added.accounts.length }),
-      );
+      const name = connectionName(connection, connections);
+      if (pending.renews && replaced?.sessionId !== pending.renews) ctx.api.toast.warning(t('connect.otherLoginToast', { bank: name }));
+      else ctx.api.toast.success(t('connect.connectedToast', { bank: name, n: added.accounts.length }));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -169,7 +167,11 @@ export function ConnectBankCard({
     <CollapsibleCard
       id="connect"
       icon={<Landmark className="size-4" />}
-      title={reconnect ? t('connect.titleRenew', { bank: reconnect.name }) : t('connect.titleNew')}
+      title={
+        reconnect
+          ? t('connect.titleRenew', { bank: connectionName(reconnect, state.connections) })
+          : t('connect.titleNew')
+      }
       description={t('connect.description')}
       defaultOpen={state.connections.length === 0}
       attention={Boolean(pending || reconnect)}
@@ -196,6 +198,18 @@ export function ConnectBankCard({
               {aspsps.isLoading ? (
                 <div className="text-muted-foreground flex items-center gap-2 text-sm">
                   <LoaderCircle className="size-4 animate-spin" /> {t('connect.loadingBanks')}
+                </div>
+              ) : byHand ? (
+                <div className="space-y-2">
+                  <Alert variant="warning">
+                    <AlertDescription>{t('connect.listFailed')}</AlertDescription>
+                  </Alert>
+                  <Input
+                    aria-label={t('connect.bank')}
+                    placeholder={t('connect.bankByHand')}
+                    value={bankName}
+                    onChange={(e) => setBankName(e.target.value)}
+                  />
                 </div>
               ) : aspsps.isError ? (
                 <Alert variant="destructive">
@@ -238,7 +252,7 @@ export function ConnectBankCard({
               </Field>
             </div>
 
-            <Button onClick={start} disabled={!selectedBank || !redirectUrl || busy !== null}>
+            <Button onClick={start} disabled={!bank || !redirectUrl || busy !== null}>
               {busy === 'start' && <LoaderCircle className="size-4 animate-spin" />}
               {t('connect.generate')}
             </Button>

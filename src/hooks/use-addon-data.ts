@@ -2,8 +2,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Account, AccountValuation, AddonContext } from '@wealthfolio/addon-sdk';
 import { createContext, useContext, useEffect } from 'react';
 import { API_HOST, EnableBankingClient, PRIVATE_KEY_SECRET } from '../lib/enable-banking-client';
-import type { EbApplication } from '../lib/eb-types';
-import { store, type AddonConfig, type BankConnection, type PendingAuthorization, type SyncReport } from '../lib/state';
+import type { EbApplication, EbAspsp } from '../lib/eb-types';
+import {
+  store,
+  type AddonConfig,
+  type BankConnection,
+  type Notice,
+  type PendingAuthorization,
+  type SyncReport,
+} from '../lib/state';
 import { lastDayFromElsewhere } from '../lib/stored-activities';
 
 export const AddonCtx = createContext<AddonContext | null>(null);
@@ -31,6 +38,7 @@ export interface AddonState {
   connections: BankConnection[];
   pending: PendingAuthorization | null;
   lastReport: SyncReport | null;
+  notices: Notice[];
   hasPrivateKey: boolean;
 }
 
@@ -40,14 +48,15 @@ export function useAddonState() {
     queryKey: QK.state,
     queryFn: async () => {
       const storage = ctx.api.storage;
-      const [config, connections, pending, lastReport, key] = await Promise.all([
+      const [config, connections, pending, lastReport, notices, key] = await Promise.all([
         store.loadConfig(storage),
         store.loadConnections(storage),
         store.loadPending(storage),
         store.loadLastReport(storage),
+        store.loadNotices(storage),
         ctx.api.secrets.get(PRIVATE_KEY_SECRET).catch(() => null),
       ]);
-      return { config, connections, pending, lastReport, hasPrivateKey: Boolean(key) };
+      return { config, connections, pending, lastReport, notices, hasPrivateKey: Boolean(key) };
     },
     staleTime: Infinity,
   });
@@ -88,6 +97,24 @@ export function useApplication(state?: AddonState) {
     enabled: Boolean(client) && hostApproved === true,
     retry: false,
     staleTime: 10 * 60 * 1000,
+  });
+}
+
+/** Banks of a country, by name. */
+export function useBanks(state: AddonState, country: string) {
+  const client = useClient(state);
+  const hostApproved = useHostApproved();
+  return useQuery<EbAspsp[]>({
+    queryKey: QK.aspsps(state.config.applicationId, country),
+    queryFn: async () => {
+      const list = await client!.getAspsps(country);
+      return list
+        .filter((a) => !a.psu_types || a.psu_types.includes('personal'))
+        .sort((a, b) => a.name.localeCompare(b.name));
+    },
+    enabled: Boolean(client) && hostApproved === true,
+    staleTime: 60 * 60 * 1000,
+    retry: false,
   });
 }
 
@@ -152,25 +179,36 @@ export function useValuations(accountIds: string[]) {
   });
 }
 
+const SAVED = {
+  connections: { load: store.loadConnections, save: store.saveConnections },
+  notices: { load: store.loadNotices, save: store.saveNotices },
+};
+
 /**
- * Changes the saved connections. `change` gets them as they are at that moment, not as
- * they were when the page was drawn: a sync can end, or the user can choose another
- * account, while something else is under way.
+ * Changes a saved list. `change` gets it as it is at that moment, not as it was when the
+ * page was drawn: a sync can end, or the user can choose another account, while
+ * something else is under way.
  */
-export function useUpdateConnections() {
-  const ctx = useAddonCtx();
+function useUpdateSaved<T>(key: keyof typeof SAVED) {
+  const { storage } = useAddonCtx().api;
   const queryClient = useQueryClient();
-  return async (change: (current: BankConnection[]) => BankConnection[]) => {
-    const storage = ctx.api.storage;
-    const cached = queryClient.getQueryData<AddonState>(QK.state)?.connections;
-    const connections = change(cached ?? (await store.loadConnections(storage)));
+  const { load, save } = SAVED[key] as unknown as {
+    load: (s: typeof storage) => Promise<T[]>;
+    save: (s: typeof storage, value: T[]) => Promise<void>;
+  };
+  return async (change: (current: T[]) => T[]) => {
+    const cached = queryClient.getQueryData<AddonState>(QK.state)?.[key] as T[] | undefined;
+    const value = change(cached ?? (await load(storage)));
     // The page first, so that the next change starts from this one.
-    queryClient.setQueryData<AddonState>(QK.state, (old) => (old ? { ...old, connections } : old));
+    queryClient.setQueryData<AddonState>(QK.state, (old) => (old ? { ...old, [key]: value } : old));
     try {
-      await store.saveConnections(storage, connections);
+      await save(storage, value);
     } catch (error) {
       await queryClient.invalidateQueries({ queryKey: QK.state });
       throw error;
     }
   };
 }
+
+export const useUpdateConnections = () => useUpdateSaved<BankConnection>('connections');
+export const useUpdateNotices = () => useUpdateSaved<Notice>('notices');
