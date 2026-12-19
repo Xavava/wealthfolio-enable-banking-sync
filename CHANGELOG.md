@@ -20,7 +20,7 @@
   - Si el banco ha cerrado el consentimiento antes de tiempo, pide renovarlo. Antes mandaba revisar
     la clave.
   - Una conexión a internet que falla ya no se confunde con la casilla sin marcar.
-- Al autorizar un banco se piden 10 minutos menos de consentimiento, por si el reloj del ordenador va
+- Al autorizar un banco se piden 5 minutos menos de consentimiento, por si el reloj del ordenador va
   adelantado: Enable Banking no admite más del máximo del banco.
 
 ### Fixed
