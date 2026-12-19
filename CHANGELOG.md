@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.16.0] - 2026-12-19
+
+**Necesita Wealthfolio 3.14.0 o superior.** Con la 3.13.1, sigue con la 1.15.0.
+
+### Changed
+
+- El texto del banco (nombre y concepto) va en la descripción del movimiento, el campo nuevo de
+  Wealthfolio 3.14.0. La nota queda vacía, para ti: el add-on ya no escribe en ella. Las reglas de
+  categorías y el buscador también miran la descripción.
+- El nombre del comercio, ordenante o beneficiario que llega más tarde se pone en la descripción.
+  Escribir una nota en esos 14 días ya no lo impide: las dos cosas se conservan. Si cambias la
+  descripción, se deja como está.
+- Lo ya importado se queda como está. Solo cuando llega el nombre de un movimiento importado con la
+  1.15.0 o anterior se quita de su nota la copia del texto del banco, para que no quede el viejo.
+
+### Added
+
+- En los metadatos de los movimientos nuevos se guardan también la fecha de la operación
+  (`transactionDate`), el saldo posterior (`balanceAfter`) y el número de referencia
+  (`referenceNumber`), si el banco los manda. Wealthfolio no tiene dónde mostrarlos.
+- No hay permisos ni hosts nuevos.
+
+### Fixed
+
+- Con la 1.15.0 en Wealthfolio 3.14.0, el nombre que llegaba más tarde se escribía en la nota y las
+  listas seguían enseñando la descripción sin él.
+
 ## [1.15.0] - 2026-12-16
 
 ### Changed

@@ -560,7 +560,7 @@ describe('card payments the bank names later', () => {
     const { connections: connected } = await connect(h.host);
     const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(first.report.accounts[0]).toMatchObject({ imported: 1, notesWaiting: 1 });
-    expect(h.activities.stored.map((r) => r.comment)).toEqual([CONCEPT]);
+    expect(h.activities.stored.map((r) => r.description)).toEqual([CONCEPT]);
     expect(notes(first.report.accounts[0])).toMatch(
       /1 movimiento\(s\) todavía sin el nombre del comercio, ordenante o beneficiario.*14 días/,
     );
@@ -593,12 +593,12 @@ describe('card payments the bank names later', () => {
         activityType: 'WITHDRAWAL',
         activityDate: '2026-11-19T00:00:00+00:00',
         currency: 'EUR',
-        comment: NAMED,
+        description: NAMED,
       },
     ]);
-    expect(h.activities.stored.map((r) => r.comment)).toEqual([NAMED]);
+    expect(h.activities.stored.map((r) => r.description)).toEqual([NAMED]);
     expect(third.report.accounts[0]).toMatchObject({ imported: 0, notesWritten: 1, notesWaiting: 0 });
-    expect(notes(third.report.accounts[0])).toMatch(/1 nota\(s\) actualizada\(s\) con el nombre delante/);
+    expect(notes(third.report.accounts[0])).toMatch(/1 descripción\(es\) actualizada\(s\) con el nombre delante/);
     expect(third.connections[0].accounts[0].pendingNotes).toBeUndefined();
     expect(third.connections[0].accounts[0].retryFrom).toBeUndefined();
 
@@ -623,19 +623,33 @@ describe('card payments the bank names later', () => {
       return runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-23T10:00:00') });
     }
 
-    it.each(['Cena con amigos', `Cena · ${CONCEPT}`, ''])('leaves the note as it is (%j), and says so once', async (comment) => {
-      const second = await nameAfter(() => h.activities.edit('act-1', { comment }));
+    it.each(['Cena con amigos', `Cena · ${CONCEPT}`, ''])('leaves the description as it is (%j), and says so once', async (description) => {
+      const second = await nameAfter(() => h.activities.edit('act-1', { description }));
       expect(h.activities.updates).toHaveLength(0);
-      expect(h.activities.stored[0].comment).toBe(comment);
+      expect(h.activities.stored[0].description).toBe(description);
       expect(second.report.accounts[0]).toMatchObject({ notesWritten: 0, notesWaiting: 0 });
-      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su nota se deja como está: 19\/11\/2026 23\.45 EUR/);
+      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su descripción se deja como está: 19\/11\/2026 23\.45 EUR/);
       expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
 
       const third = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-11-24T10:00:00') });
       expect(notes(third.report.accounts[0])).not.toMatch(/has cambiado/);
     });
 
-    it('keeps the type and the date it has now, and writes the name if the note is still the one imported', async () => {
+    it('writes the name and leaves the note you wrote', async () => {
+      const second = await nameAfter(() => h.activities.edit('act-1', { comment: 'Cena con amigos' }));
+      expect(h.activities.updates).toHaveLength(1);
+      expect(h.activities.updates[0]).not.toHaveProperty('comment');
+      expect(h.activities.stored[0]).toMatchObject({ description: NAMED, comment: 'Cena con amigos' });
+      expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
+    });
+
+    it('leaves it as it is if you moved the text to the note by hand', async () => {
+      await nameAfter(() => h.activities.edit('act-1', { description: '', comment: 'Cena con amigos' }));
+      expect(h.activities.updates).toHaveLength(0);
+      expect(h.activities.stored[0]).toMatchObject({ description: '', comment: 'Cena con amigos' });
+    });
+
+    it('keeps the type and the date it has now, and writes the name if the description is still the one imported', async () => {
       const second = await nameAfter(() => h.activities.edit('act-1', { activityType: 'FEE', date: '2026-11-18T10:00:00+00:00' }));
       expect(h.activities.updates).toEqual([
         {
@@ -644,7 +658,7 @@ describe('card payments the bank names later', () => {
           activityType: 'FEE',
           activityDate: '2026-11-18T10:00:00+00:00',
           currency: 'EUR',
-          comment: NAMED,
+          description: NAMED,
         },
       ]);
       expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
@@ -660,25 +674,25 @@ describe('card payments the bank names later', () => {
           activityType: 'TRANSFER_OUT',
           activityDate: '2026-11-19T00:00:00+00:00',
           currency: 'EUR',
-          comment: NAMED,
+          description: NAMED,
         },
       ]);
       expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
       expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
     });
 
-    it('leaves the note of a transfer as it is if it was edited, and says so', async () => {
+    it('leaves the description of a transfer as it is if it was edited, and says so', async () => {
       const second = await nameAfter(() =>
-        h.activities.edit('act-1', { activityType: 'TRANSFER_OUT', comment: 'Recarga de noviembre' }),
+        h.activities.edit('act-1', { activityType: 'TRANSFER_OUT', description: 'Recarga de noviembre' }),
       );
       expect(h.activities.updates).toHaveLength(0);
-      expect(h.activities.stored[0].comment).toBe('Recarga de noviembre');
-      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su nota se deja como está/);
+      expect(h.activities.stored[0].description).toBe('Recarga de noviembre');
+      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su descripción se deja como está/);
       expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
     });
 
-    it('does nothing if the note already has the name', async () => {
-      const second = await nameAfter(() => h.activities.edit('act-1', { comment: NAMED }));
+    it('does nothing if the description already has the name', async () => {
+      const second = await nameAfter(() => h.activities.edit('act-1', { description: NAMED }));
       expect(h.activities.updates).toHaveLength(0);
       expect(notes(second.report.accounts[0])).not.toMatch(/has cambiado|No se pudo/);
       expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
@@ -686,18 +700,51 @@ describe('card payments the bank names later', () => {
 
     it('never overwrites it when it cannot be read: says so and tries again', async () => {
       const second = await nameAfter(() => {
-        h.activities.edit('act-1', { comment: 'Cena con amigos' });
+        h.activities.edit('act-1', { description: 'Cena con amigos' });
         h.activities.failSearch = true;
       });
       expect(h.activities.updates).toHaveLength(0);
       expect(second.report.accounts[0]).toMatchObject({ status: 'ok', notesWritten: 0, notesWaiting: 1 });
-      expect(notes(second.report.accounts[0])).toMatch(/No se pudo escribir la nota del movimiento del 19\/11\/2026.*Se volverá a intentar/);
+      expect(notes(second.report.accounts[0])).toMatch(/No se pudo escribir la descripción del movimiento del 19\/11\/2026.*Se volverá a intentar/);
 
       h.activities.failSearch = false;
       const third = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-11-24T10:00:00') });
       expect(h.activities.updates).toHaveLength(0);
-      expect(h.activities.stored[0].comment).toBe('Cena con amigos');
+      expect(h.activities.stored[0].description).toBe('Cena con amigos');
       expect(third.connections[0].accounts[0].pendingNotes).toBeUndefined();
+    });
+
+    describe('and it was imported by 1.15.0, with the text in the note', () => {
+      it.each([
+        ['copied to the description by Wealthfolio 3.14.0', { description: CONCEPT, comment: CONCEPT }],
+        ['in the note alone', { description: undefined, comment: CONCEPT }],
+        ['with the name already in the note', { description: CONCEPT, comment: NAMED }],
+      ])('moves it to the description, %s', async (_, texts) => {
+        // Not modified: as it was imported.
+        const second = await nameAfter(() => Object.assign(h.activities.stored[0], texts));
+        expect(h.activities.updates.map((u) => [u.description, u.comment])).toEqual([[NAMED, null]]);
+        expect(h.activities.stored[0]).toMatchObject({ description: NAMED, comment: undefined });
+        expect(second.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
+      });
+
+      it.each([
+        ['copied', { description: CONCEPT, comment: CONCEPT }],
+        ['in the note alone', { description: undefined, comment: CONCEPT }],
+      ])('also when it is a transfer now (%s)', async (_, texts) => {
+        await nameAfter(() => h.activities.edit('act-1', { ...texts, activityType: 'TRANSFER_OUT' }));
+        expect(h.activities.stored[0]).toMatchObject({ activityType: 'TRANSFER_OUT', description: NAMED, comment: undefined });
+      });
+
+      it('leaves the note you wrote over the copy', async () => {
+        await nameAfter(() => h.activities.edit('act-1', { description: CONCEPT, comment: 'Cena con amigos' }));
+        expect(h.activities.stored[0]).toMatchObject({ description: NAMED, comment: 'Cena con amigos' });
+      });
+
+      it('leaves it all as it is if the text was in the note alone and you changed it', async () => {
+        const second = await nameAfter(() => h.activities.edit('act-1', { description: undefined, comment: 'Cena con amigos' }));
+        expect(h.activities.updates).toHaveLength(0);
+        expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio/);
+      });
     });
 
     it('finds it past the first page of newer movements', async () => {
@@ -721,7 +768,7 @@ describe('card payments the bank names later', () => {
     const day14 = await runSync({ host: h.host, config, connections: day13.connections, now: new Date('2026-11-15T10:00:00') });
     expect(h.bank.transactionRequests('checking').at(-1)?.query.get('date_from')).toBe('2026-11-01');
     expect(h.activities.updates).toHaveLength(0);
-    expect(h.activities.stored.map((r) => r.comment)).toEqual([CONCEPT]);
+    expect(h.activities.stored.map((r) => r.description)).toEqual([CONCEPT]);
     expect(day14.report.accounts[0]).toMatchObject({ notesWithoutName: 1, notesWaiting: 0 });
     expect(notes(day14.report.accounts[0])).toMatch(
       /1 movimiento\(s\) se queda\(n\) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en 14 días: 01\/11\/2026 23\.45 EUR\./,
@@ -738,7 +785,7 @@ describe('card payments the bank names later', () => {
     h.bank.transactions.checking = [cardPayment({ booking_date: '2026-10-01' })];
     const { connections: connected } = await connect(h.host);
     const { report, connections } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
-    expect(h.activities.stored.map((r) => r.comment)).toEqual([CONCEPT]);
+    expect(h.activities.stored.map((r) => r.description)).toEqual([CONCEPT]);
     expect(report.accounts[0]).toMatchObject({ imported: 1, notesWaiting: 0 });
     expect(connections[0].accounts[0].pendingNotes).toBeUndefined();
   });
@@ -751,7 +798,7 @@ describe('card payments the bank names later', () => {
 
     h.bank.transactions.checking = [cardPayment({ creditor: { name: 'MERCADONA' } })];
     await runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-21T10:00:00') });
-    expect(h.activities.updates.map((u) => [u.id, u.comment])).toEqual([['act-1', NAMED]]);
+    expect(h.activities.updates.map((u) => [u.id, u.description])).toEqual([['act-1', NAMED]]);
   });
 
   it('drops what lists saved by earlier versions carry: the wrong activity id of 1.7.0, the type and the time', async () => {
@@ -794,7 +841,7 @@ describe('card payments the bank names later', () => {
     h.bank.transactions.checking = [cardPayment({ booking_date: '2026-11-10', creditor: { name: 'MERCADONA' } })];
     const refused = await runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-13T10:00:00') });
     expect(refused.report.accounts[0]).toMatchObject({ notesWritten: 0, notesWaiting: 1 });
-    expect(notes(refused.report.accounts[0])).toMatch(/No se pudo escribir la nota del movimiento del 10\/11\/2026 \(23\.45 EUR\).*Se volverá a intentar/);
+    expect(notes(refused.report.accounts[0])).toMatch(/No se pudo escribir la descripción del movimiento del 10\/11\/2026 \(23\.45 EUR\).*Se volverá a intentar/);
 
     const late = await runSync({ host: h.host, config, connections: refused.connections, now: new Date('2026-12-10T10:00:00') });
     expect(late.report.accounts[0]).toMatchObject({ notesWaiting: 0 });
@@ -815,7 +862,7 @@ describe('card payments the bank names later', () => {
     const second = await runSync({ host: h.host, config, connections: moved, now: new Date('2026-11-21T10:00:00') });
     expect(h.activities.updates).toHaveLength(0);
     expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
-    expect(h.activities.stored.filter((r) => r.accountId === 'wf-other').map((r) => r.comment)).toEqual([NAMED]);
+    expect(h.activities.stored.filter((r) => r.accountId === 'wf-other').map((r) => r.description)).toEqual([NAMED]);
   });
 
   it('does not follow named movements, and follows transfers between your accounts like the rest', async () => {
@@ -835,13 +882,13 @@ describe('card payments the bank names later', () => {
       [1, 1],
     ]);
     expect(notes(first.report.accounts[1])).toMatch(/1 traspaso\(s\) entre tus cuentas todavía sin el nombre: .*14 días/);
-    expect(h.activities.stored.map((r) => r.comment)).toEqual([NAMED, OUT, IN]);
+    expect(h.activities.stored.map((r) => r.description)).toEqual([NAMED, OUT, IN]);
     expect(first.connections[0].accounts.map((a) => Object.keys(a.pendingNotes ?? {}))).toEqual([
       ['ref:RND|2026-11-19|-0.55'],
       ['ref:RNDIN|2026-11-19|0.55'],
     ]);
 
-    // The withdrawal gets the name: only its note changes, and it stays a transfer.
+    // The withdrawal gets the name: only its description changes, and it stays a transfer.
     h.bank.transactions.checking = [
       named,
       book({ entry_reference: 'RND', creditor: { name: 'JUAN EJEMPLO' }, remittance_information: [OUT], ...roundUp }),
@@ -854,7 +901,7 @@ describe('card payments the bank names later', () => {
         activityType: 'TRANSFER_OUT',
         activityDate: '2026-11-19T00:00:00+00:00',
         currency: 'EUR',
-        comment: `JUAN EJEMPLO · ${OUT}`,
+        description: `JUAN EJEMPLO · ${OUT}`,
       },
     ]);
     expect(second.report.accounts.map((a) => [a.notesWritten, a.notesWaiting])).toEqual([
@@ -943,7 +990,7 @@ describe('other movements the bank names later (payroll)', () => {
     h.bank.transactions.savings = [];
   });
 
-  it("imports it at once and rewrites the note with what the bank sends when the payer's name arrives", async () => {
+  it("imports it at once and rewrites the description with what the bank sends when the payer's name arrives", async () => {
     h.bank.transactions.checking = [payroll()];
     const { connections: connected } = await connect(h.host);
     const first = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-26T17:00:00') });
@@ -974,11 +1021,11 @@ describe('other movements the bank names later (payroll)', () => {
         activityType: 'DEPOSIT',
         activityDate: '2026-11-26T00:00:00+00:00',
         currency: 'EUR',
-        comment: `ACME SEGUROS SA · ${PAYROLL} // TRF ACME SEGUROS, S.A.`,
+        description: `ACME SEGUROS SA · ${PAYROLL} // TRF ACME SEGUROS, S.A.`,
       },
     ]);
     expect(third.report.accounts[0]).toMatchObject({ notesWritten: 1, notesWaiting: 0 });
-    expect(notes(third.report.accounts[0])).toMatch(/1 nota\(s\) actualizada\(s\) con el nombre delante/);
+    expect(notes(third.report.accounts[0])).toMatch(/1 descripción\(es\) actualizada\(s\) con el nombre delante/);
     expect(third.connections[0].accounts[0].pendingNotes).toBeUndefined();
   });
 
@@ -1046,7 +1093,7 @@ describe('BBVA movements with the time of their reference', () => {
     h.bank.transactions.checking = [cardPayment({ creditor: { name: 'MERCADONA' } })];
     const second = await runSync({ host: h.host, config, connections: first.connections, now: new Date('2026-11-21T10:00:00') });
     expect(second.report.accounts[0]).toMatchObject({ imported: 0, duplicates: 1, notesWritten: 1 });
-    expect(h.activities.updates.map((u) => [u.activityDate, u.comment])).toEqual([
+    expect(h.activities.updates.map((u) => [u.activityDate, u.description])).toEqual([
       // The same moment, as Wealthfolio stores it.
       ['2026-11-19T18:30:00+00:00', 'MERCADONA · PAGO CON TARJETA EN SUPERMERCADOS'],
     ]);

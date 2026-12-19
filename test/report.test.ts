@@ -53,16 +53,16 @@ describe('what is said when a sync ends', () => {
     return [ok, textEs(text)];
   };
 
-  it('counts the notes of every account, with or without new movements', () => {
+  it('counts the descriptions updated in every account, with or without new movements', () => {
     expect(outcome({ imported: 0 }, [{}, {}])).toEqual([true, 'Todo al día: no hay movimientos nuevos']);
     expect(outcome({ imported: 3 }, [{}])).toEqual([true, '3 movimiento(s) nuevo(s) importado(s)']);
     expect(outcome({ imported: 0 }, [{ notesWritten: 2 }, { notesWritten: 1 }])).toEqual([
       true,
-      'No hay movimientos nuevos. 3 nota(s) actualizada(s) con el nombre',
+      'No hay movimientos nuevos. 3 descripción(es) actualizada(s) con el nombre',
     ]);
     expect(outcome({ imported: 3 }, [{ notesWritten: 2 }])).toEqual([
       true,
-      '3 movimiento(s) nuevo(s) importado(s) y 2 nota(s) actualizada(s) con el nombre',
+      '3 movimiento(s) nuevo(s) importado(s) y 2 descripción(es) actualizada(s) con el nombre',
     ]);
   });
 

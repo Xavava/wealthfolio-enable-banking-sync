@@ -141,8 +141,8 @@ export const en: Translations = {
     invalidSummary: '{{n}} transaction(s) Wealthfolio did not accept',
     toastIssues: 'Sync finished with issues: {{n}} new transaction(s)',
     toastImported: '{{n}} new transaction(s) imported',
-    toastImportedAndNotes: '{{n}} new transaction(s) imported and {{notes}} note(s) updated with the name',
-    toastNotes: 'No new transactions. {{notes}} note(s) updated with the name',
+    toastImportedAndNotes: '{{n}} new transaction(s) imported and {{notes}} description(s) updated with the name',
+    toastNotes: 'No new transactions. {{notes}} description(s) updated with the name',
     toastUpToDate: 'All up to date: no new transactions',
     toastBalancesUpdated: '{{n}} balance(s) updated',
     toastBalanceFailed: 'Could not read the balance of {{account}}: {{detail}}',
@@ -178,22 +178,22 @@ export const en: Translations = {
       'There are pending or rejected transactions from {{holdDate}} that will not be checked again (more than {{days}} days). Review them manually.',
     pendingNote: '{{n}} pending transaction(s): they will be imported when the bank books them.',
     notesWaitingNote:
-      "{{n}} transaction(s) still without the shop's, payer's or payee's name: if the bank sends it within {{days}} days of their date, it will be put in front in the note.",
+      "{{n}} transaction(s) still without the shop's, payer's or payee's name: if the bank sends it within {{days}} days of their date, it will be put in front in the description.",
     notesWaitingBothNote:
-      "{{n}} transaction(s) and {{transfers}} transfer(s) still without the shop's, payer's or payee's name: if the bank sends it within {{days}} days of their date, it will be put in front in the note.",
+      "{{n}} transaction(s) and {{transfers}} transfer(s) still without the shop's, payer's or payee's name: if the bank sends it within {{days}} days of their date, it will be put in front in the description.",
     notesWaitingTransfersNote:
-      '{{n}} transfer(s) between your accounts still without the name: if the bank sends it within {{days}} days of their date, it will be put in front in the note.',
-    notesWrittenNote: '{{n}} note(s) updated with the name in front.',
+      '{{n}} transfer(s) between your accounts still without the name: if the bank sends it within {{days}} days of their date, it will be put in front in the description.',
+    notesWrittenNote: '{{n}} description(s) updated with the name in front.',
     notesKeptNote:
-      'The bank has sent the name of {{n}} transaction(s), but you changed them in Wealthfolio and their note is left as it is: {{list}}.',
+      'The bank has sent the name of {{n}} transaction(s), but you changed them in Wealthfolio and their description is left as it is: {{list}}.',
     notesWithoutNameNote:
       "{{n}} transaction(s) stay without the shop's, payer's or payee's name, because the bank did not send it within {{days}} days: {{list}}.",
     notesWithoutNameTransfersNote:
       '{{n}} transfer(s) between your accounts stay without the name, because the bank did not send it within {{days}} days: {{list}}.',
     noteUpdateFailed:
-      'Could not write the note of the transaction of {{paymentDate}} ({{amount}}): {{detail}}. It will be retried.',
+      'Could not write the description of the transaction of {{paymentDate}} ({{amount}}): {{detail}}. It will be retried.',
     notesGivenUpNote:
-      'Could not write the note of {{n}} transaction(s) and gave up: {{list}}. Write it by hand if you want it.',
+      'Could not put the name in the description of {{n}} transaction(s) and gave up: {{list}}. Write it by hand if you want it.',
     rejectedNote: '{{n}} transaction(s) rejected by Wealthfolio: they will be retried on the next sync.',
     ownTransfersNote: '{{n}} transaction(s) recorded as transfers between your accounts.',
     transferFrom: 'Transfer from',

@@ -28,7 +28,8 @@ export interface TransferCandidate {
   /** Positive decimal string. */
   amount: string;
   currency: string;
-  comment?: string;
+  /** The bank's text. */
+  description?: string;
 }
 
 export interface OwnTransferContext {
@@ -47,8 +48,8 @@ function looksInternal(out: TransferCandidate, incoming: TransferCandidate, cont
   return (
     isCard(out.accountId) ||
     isCard(incoming.accountId) ||
-    OWN_TRANSFER_PATTERN.test(out.comment ?? '') ||
-    OWN_TRANSFER_PATTERN.test(incoming.comment ?? '')
+    OWN_TRANSFER_PATTERN.test(out.description ?? '') ||
+    OWN_TRANSFER_PATTERN.test(incoming.description ?? '')
   );
 }
 

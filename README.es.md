@@ -26,8 +26,8 @@ bancario regulado (PSD2).
 - **Comprobación de saldo**: compara el saldo que da el banco con el de Wealthfolio.
 - Tus datos solo viajan entre tu equipo y `api.enablebanking.com`.
 
-Requiere **Wealthfolio 3.13.1 o superior** (en Windows, las versiones anteriores admiten unos 1.280 caracteres por
-secreto y no pueden guardar la clave privada, que ocupa más).
+Requiere **Wealthfolio 3.14.0 o superior**, la primera que guarda el texto del banco en un campo
+propio (*Descripción*), aparte de tus notas. Con la 3.13.1, usa la versión 1.15.0 del add-on.
 
 Probado con **BBVA** y **Banco de Sabadell** (España).
 
@@ -56,7 +56,7 @@ persona tiene que crear **su propia** aplicación: sus condiciones no permiten d
 
 ## 2. Instala el add-on
 
-Descarga `wealthfolio-enable-banking-sync-addon-1.15.0.zip` de la página de versiones
+Descarga `wealthfolio-enable-banking-sync-addon-1.16.0.zip` de la página de versiones
 (*Releases*). En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo**
 y selecciona el zip.
 
@@ -70,7 +70,7 @@ Los permisos que pide:
 | Permiso | Para qué |
 | --- | --- |
 | Cuentas (`getAll`) | Listar tus cuentas de Wealthfolio para asociarlas con las del banco |
-| Actividades (`checkImport`, `import`, `update`, `search`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la nota de un movimiento que importó sin él. `update` solo se usa para esa nota y `search` solo para leer antes ese movimiento y no pisar lo que hayas cambiado, y para saber cuáles de los que esperan el nombre son ahora traspasos. El permiso `search` deja leer los movimientos de todas tus cuentas; el add-on solo lo usa en la cuenta de esos movimientos, empezando por los más recientes y hasta llegar al más antiguo de ellos, y no envía esos datos a ningún sitio. No puede borrar movimientos |
+| Actividades (`checkImport`, `import`, `update`, `search`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la descripción de un movimiento que importó sin él. `update` solo se usa para eso y `search` solo para leer antes ese movimiento y no pisar lo que hayas cambiado, y para saber cuáles de los que esperan el nombre son ahora traspasos. El permiso `search` deja leer los movimientos de todas tus cuentas; el add-on solo lo usa en la cuenta de esos movimientos, empezando por los más recientes y hasta llegar al más antiguo de ellos, y no envía esos datos a ningún sitio. No puede borrar movimientos |
 | Cartera (`getLatestValuations`) | Leer el saldo de cada cuenta en Wealthfolio para compararlo con el del banco |
 | Secretos | Guardar cifrada la clave privada y el token temporal de acceso |
 | Red (`api.enablebanking.com`) | Hablar con Enable Banking |
@@ -121,11 +121,14 @@ historial.
 | Cargo/abono hacia otra cuenta tuya sincronizada (mismo IBAN) | `TRANSFER_OUT` / `TRANSFER_IN` (internas) |
 | Cargo en una cuenta y abono del mismo importe en otra tuya, sin IBAN (desactivable) | `TRANSFER_OUT` / `TRANSFER_IN` (internas), ver abajo |
 | Movimiento pendiente (`PDNG`) | No se importa hasta que el banco lo contabilice |
-| Movimiento contabilizado sin el nombre del comercio, ordenante o beneficiario («PAGO CON TARJETA EN …», una nómina leída el mismo día), salvo traspasos entre tus cuentas | Se importa enseguida con el concepto del banco; si el nombre llega en 14 días, se pone delante en la nota |
+| Movimiento contabilizado sin el nombre del comercio, ordenante o beneficiario («PAGO CON TARJETA EN …», una nómina leída el mismo día) | Se importa enseguida con el concepto del banco; si el nombre llega en 14 días, se pone delante en la descripción |
 
-El comentario de cada actividad lleva la contraparte y el concepto (`MERCADONA · COMPRA TARJ.
-1234`). Los detalles del banco (referencia, fechas de contabilización y valor, código de
-operación) se guardan en los metadatos de la actividad.
+El texto del banco va en la **Descripción** de la actividad: la contraparte y el concepto
+(`MERCADONA · COMPRA TARJ. 1234`). La **nota** queda vacía, para ti: el add-on nunca escribe en
+ella. Las reglas de categorías y el buscador también miran la descripción. Los detalles del banco
+(referencia, fechas de contabilización y valor, código de operación y, en los bancos que los
+mandan, la fecha de la operación, el saldo posterior y el número de referencia) se guardan en los
+metadatos de la actividad. Wealthfolio no tiene dónde mostrarlos.
 
 Cada actividad lleva la fecha de contabilización y, en los bancos que la ponen en la referencia
 del movimiento, también la hora. Wealthfolio la muestra en tu zona horaria y ordena por ella los
@@ -155,17 +158,21 @@ primero «PAGO CON TARJETA EN SUPERMERCADOS» y añade el nombre del comercio d�
 12, que se haya visto), y una nómina leída el mismo día llega sin el ordenante y con el concepto
 cortado. Esos movimientos se importan enseguida con el concepto del banco, para que el saldo
 cuadre con el del banco. Si una sincronización de los 14 días siguientes recibe el nombre, el
-add-on reescribe la nota con lo que mande entonces el banco, como el resto (`MERCADONA · PAGO CON
-TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los traspasos entre tus
+add-on reescribe la descripción con lo que mande entonces el banco, como el resto (`MERCADONA ·
+PAGO CON TARJETA EN …`); pasado ese plazo la deja como está y el informe lo indica. Los traspasos entre tus
 cuentas también esperan: uno leído a los pocos minutos de hacerse puede llegar sin el nombre.
 Algunos no lo reciben nunca (como los redondeos), y al acabar los 14 días se avisa de ellos. El
 informe cuenta los traspasos aparte del resto, según su tipo en Wealthfolio en ese momento: uno que
 conviertas en traspaso cuenta como tal. El add-on guarda una lista corta de esos movimientos
-durante esos 14 días y vuelve a leer sus fechas. Solo cambia la
-nota de los movimientos que importó él, y antes lee cómo están en Wealthfolio. Si en esos días
-editas la nota de uno, la deja como está y el informe lo dice; si le cambias el tipo o la fecha,
-los respeta y pone el nombre en la nota si sigue siendo la del banco. También si lo conviertes en
-un traspaso: el vínculo y el otro lado se quedan como están.
+durante esos 14 días y vuelve a leer sus fechas. Solo cambia la descripción de los movimientos que
+importó él, y antes lee cómo están en Wealthfolio. Si en esos días editas la descripción de uno, la
+deja como está y el informe lo dice; si le cambias el tipo o la fecha, o le escribes una nota, los
+respeta y pone el nombre en la descripción si sigue siendo la del banco. También si lo conviertes
+en un traspaso: el vínculo y el otro lado se quedan como están.
+
+Los movimientos importados con la versión 1.15.0 o anterior llevan el texto del banco en la nota.
+Wealthfolio 3.14.0 lo copió a la descripción, y el add-on los deja como están. Solo cuando llega el
+nombre de uno de ellos quita esa copia de la nota, para que no se quede ahí el texto viejo.
 
 Si quedó algún movimiento **pendiente** o **rechazado por Wealthfolio**, la siguiente
 sincronización empieza en su fecha, aunque sea más antigua, hasta que entre. Pasados 89 días
@@ -291,7 +298,7 @@ Estructura:
   envía con `auth.secretKey`.
 - `src/lib/connect.ts`: autorización del banco (`/auth` → `/sessions`) y renovación.
 - `src/lib/mapping.ts`: conversión de movimientos a `ActivityImport`.
-- `src/lib/sync.ts`: descarga, `checkImport`, `import` y `update` (notas de movimientos sin nombre), retención de pendientes y rechazados.
+- `src/lib/sync.ts`: descarga, `checkImport`, `import` y `update` (descripción de movimientos sin nombre), retención de pendientes y rechazados.
 - `src/lib/transfers.ts`: emparejado de traspasos sin IBAN.
 - `src/lib/balance.ts`: elección y comparación del saldo.
 - `src/lib/messages.ts`: mensajes traducibles del código que no es de React.
