@@ -10,7 +10,7 @@ const DAY_SECONDS = 86_400;
  * Enable Banking refuses a consent that ends later than its own clock plus the
  * bank's maximum, so ask for a little less in case this computer's clock is ahead.
  */
-const CLOCK_MARGIN_SECONDS = 10 * 60;
+const CLOCK_MARGIN_SECONDS = 5 * 60;
 
 export function maxConsentDays(aspsp?: EbAspsp): number {
   const seconds = aspsp?.maximum_consent_validity;

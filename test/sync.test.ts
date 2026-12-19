@@ -422,7 +422,7 @@ describe('when the bank fails', () => {
 });
 
 describe('asking for the consent', () => {
-  it('asks for 10 minutes less, in case the clock of the computer is ahead', async () => {
+  it('asks for 5 minutes less, in case the clock of the computer is ahead', async () => {
     const client = new EnableBankingClient(h.host, APP_ID);
     const before = Date.now();
     const pending = await startBankAuthorization(client, {
@@ -431,8 +431,8 @@ describe('asking for the consent', () => {
       redirectUrl: 'https://localhost/callback',
     });
     const asked = new Date(pending.validUntil).getTime() - before - 180 * 86_400_000;
-    expect(asked).toBeGreaterThanOrEqual(-600_000);
-    expect(asked).toBeLessThan(-590_000);
+    expect(asked).toBeGreaterThanOrEqual(-300_000);
+    expect(asked).toBeLessThan(-290_000);
   });
 });
 
