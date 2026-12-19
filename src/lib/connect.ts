@@ -1,6 +1,6 @@
 import type { EbAccount, EbAspsp } from './eb-types';
 import type { EnableBankingClient } from './enable-banking-client';
-import { toLinkedAccount } from './mapping';
+import { maskIban, toLinkedAccount } from './mapping';
 import { LocalizedError, msg } from './messages';
 import { sameBank, type BankConnection, type LinkedAccount, type PendingAuthorization } from './state';
 
@@ -25,7 +25,13 @@ function randomState(): string {
 
 export async function startBankAuthorization(
   client: EnableBankingClient,
-  params: { aspsp: { name: string; country: string }; consentDays: number; redirectUrl: string },
+  params: {
+    aspsp: { name: string; country: string };
+    consentDays: number;
+    redirectUrl: string;
+    /** Session of the connection being renewed, if any. */
+    renews?: string;
+  },
 ): Promise<PendingAuthorization> {
   const validUntil = new Date(Date.now() + (params.consentDays * DAY_SECONDS - CLOCK_MARGIN_SECONDS) * 1000);
   const state = randomState();
@@ -42,6 +48,7 @@ export async function startBankAuthorization(
     redirectUrl: params.redirectUrl,
     url: response.url,
     createdAt: new Date().toISOString(),
+    ...(params.renews ? { renews: params.renews } : {}),
   };
 }
 
@@ -110,16 +117,35 @@ export async function completeBankAuthorization(
 }
 
 /**
- * Adds a bank just authorized to the saved ones. If it was already there this is a
- * renewal: the new session replaces the old one and keeps each account's Wealthfolio
- * mapping and sync history, matched by its stable key (account uids change with
- * every new session).
+ * The connection that `added` takes the place of. Two people can each have their own
+ * login at the same bank, so the bank is not enough: the accounts tell them apart, and
+ * one in common may be a joint one. With «Renovar» (`renews`), which may share more or
+ * fewer accounts than before, `added` must have all those that sync, or none that is
+ * new; otherwise it must have them all.
+ */
+function replacedBy(connections: BankConnection[], added: BankConnection, renews?: string) {
+  const keys = new Set(added.accounts.map((account) => account.key));
+  const candidates = connections.filter((c) => sameBank(c.aspsp, added.aspsp));
+  const isRenewed = (c: BankConnection) => {
+    const common = c.accounts.filter((a) => keys.has(a.key));
+    if (c.sessionId !== renews || common.length === 0) return false;
+    return common.length === keys.size || c.accounts.every((a) => !a.wealthfolioAccountId || keys.has(a.key));
+  };
+  return candidates.find(isRenewed) ?? candidates.find((c) => c.accounts.every((a) => keys.has(a.key)));
+}
+
+/**
+ * Adds a bank just authorized to the saved ones. If that login was already there this
+ * is a renewal: the new session replaces the old one and keeps each account's
+ * Wealthfolio mapping and sync history, matched by its stable key (account uids change
+ * with every new session). Any other connection stays as it is.
  */
 export function addConnection(
   connections: BankConnection[],
   added: BankConnection,
+  renews?: string,
 ): { connections: BankConnection[]; connection: BankConnection; replaced?: BankConnection } {
-  const previous = connections.find((c) => sameBank(c.aspsp, added.aspsp));
+  const previous = replacedBy(connections, added, renews);
   const previousByKey = new Map<string, LinkedAccount>(
     (previous?.accounts ?? []).map((account) => [account.key, account]),
   );
@@ -146,6 +172,20 @@ export function addConnection(
   });
 
   const connection: BankConnection = { ...added, accounts: linked };
-  const others = connections.filter((c) => !sameBank(c.aspsp, added.aspsp));
+  const others = connections.filter((c) => c !== previous);
   return { connections: [...others, connection], connection, replaced: previous };
+}
+
+/**
+ * Name of a connection for the user: the bank and, when it has more than one, the IBAN
+ * of an account that only this one has.
+ */
+export function connectionName(connection: BankConnection, connections: BankConnection[]): string {
+  const bank = connection.aspsp.name;
+  const others = connections.filter((c) => c.sessionId !== connection.sessionId && sameBank(c.aspsp, connection.aspsp));
+  if (others.length === 0) return bank;
+  const shared = new Set(others.flatMap((c) => c.accounts.map((a) => a.key)));
+  const withIban = connection.accounts.filter((a) => a.iban);
+  const { iban } = withIban.find((a) => !shared.has(a.key)) ?? withIban[0] ?? {};
+  return iban ? `${bank} (${maskIban(iban)})` : bank;
 }

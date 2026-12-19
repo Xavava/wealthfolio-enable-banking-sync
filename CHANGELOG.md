@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.18.0] - 2026-12-19
+
+### Added
+
+- Al sincronizar o actualizar saldos, el add-on indica al banco que estás delante. Según Enable
+  Banking, esas consultas no gastan el límite de unas 4 al día. Manda solo el nombre de tu navegador
+  o aplicación y tu idioma. Si el banco exige otro dato, como tu dirección IP, no manda ninguno y el
+  límite sigue como hasta ahora. *Bancos conectados* dice cuál es el caso de cada banco.
+- Los avisos que solo salen una vez (un nombre que no llegó en 14 días, una descripción que se deja
+  como la cambiaste, un movimiento que ya no se volverá a consultar) se quedan en *Sincronización*
+  hasta que los cierras. Antes los borraba la sincronización siguiente.
+- Si la lista de bancos de un país no carga, sea cual sea, se puede escribir el nombre del banco a
+  mano.
+- No hay permisos ni hosts nuevos.
+
+### Changed
+
+- La lista de bancos se pide, en todos los países, solo con los que dan acceso a cuentas de
+  particulares. Wealthfolio no admite respuestas de más de 2 MB y, entera, la lista de algún país
+  con muchos bancos no cargaba.
+
+### Fixed
+
+- Dos personas con su propio acceso al mismo banco ya pueden conectarlo las dos. Antes, la segunda
+  conexión borraba la primera y cerraba su consentimiento. Una cuenta que está en las dos se
+  sincroniza solo en una.
+- Si al renovar entras en el banco con otro usuario, la conexión que ibas a renovar no se toca,
+  aunque los dos tengáis una cuenta conjunta.
+
 ## [1.17.0] - 2026-12-19
 
 ### Added

@@ -56,12 +56,17 @@ export const en: Translations = {
     redirect: 'Redirect URL',
     redirectHint: 'It must be registered in your Enable Banking application.',
     generate: 'Generate authorization link',
+    listFailed:
+      "The list of banks of this country could not be loaded. If you are online, it may be too long for Wealthfolio. Type the bank's name as it appears at enablebanking.com/open-banking-apis, with the same capital letters.",
+    bankByHand: 'Exact name of the bank',
     step1: 'Copy this link and open it in your browser to authorize {{bank}}:',
     step2:
       "When you finish, the bank will take you to {{url}}. It is normal for that page not to load: copy the full URL from the address bar (it contains {{code}}).",
     step3: 'Paste it here:',
     complete: 'Complete connection',
     connectedToast: '{{bank}}: {{n}} account(s) connected',
+    otherLoginToast:
+      'Connected {{bank}}, but its accounts are not those of the connection you were renewing, which stays as it was.',
   },
   connections: {
     title: 'Connected banks',
@@ -86,6 +91,12 @@ export const en: Translations = {
     targetLabel: 'Wealthfolio account for {{account}}',
     noSync: 'Do not sync',
     currencyMismatch: 'The bank account is in {{bankCurrency}} and the Wealthfolio account in {{wealthfolioCurrency}}.',
+    syncedBy: 'This account already syncs through the connection {{bank}}.',
+    limited:
+      'This bank lets transactions be read about {{max}} times a day. Not to count yours it requires {{data}}, which the add-on does not send.',
+    notLimited:
+      'When you sync, the add-on tells the bank that you are there, so as not to use up its {{max}} reads a day.',
+    ipAddress: 'your IP address',
     duplicateTarget: 'Another bank account also syncs into this Wealthfolio account.',
     retryFrom: 'Checked again from {{date}}',
     importFrom: 'Import from',
@@ -125,7 +136,11 @@ export const en: Translations = {
     collapsedSummary: 'Last: {{when}} · {{n}} new',
     toCheck: '{{n}} account(s) to check',
     readsToday: 'Bank reads today: {{n}} of {{max}}',
-    readsExhausted: 'the bank will not give more transactions until midnight',
+    readsPresent: 'Bank reads today: {{n}} · with you there, they do not use up the limit of {{max}}',
+    readsExhausted: '{{banks}} will not give more transactions until midnight',
+    noticesTitle: 'Notices ({{n}})',
+    closeNotice: 'Close notice',
+    closeNotices: 'Close all',
     notSyncedYet: 'Not synced yet.',
     needsStartDate: 'Choose the date to import from in "Connected banks".',
     newCount: '{{n}} new',

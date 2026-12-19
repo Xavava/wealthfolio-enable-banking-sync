@@ -1,5 +1,5 @@
 import type { HostAPI } from '@wealthfolio/addon-sdk';
-import type { Text } from './messages';
+import type { Msg, Text } from './messages';
 
 export interface AddonConfig {
   applicationId: string;
@@ -74,11 +74,12 @@ export interface LinkedAccount {
    */
   history?: { requestedFrom: string; earliest?: string; checkedAt: string };
   /**
-   * Reads of movements the bank accepted on `date` (local YYYY-MM-DD). Balance reads
-   * are not counted: the bank keeps them apart. Not kept on renewal: the bank counts
-   * per consent.
+   * Reads of movements the bank accepted on `date` (local YYYY-MM-DD): `count` those
+   * that use up its daily limit and `present` those made telling it that the user is
+   * there, which do not. Balance reads are not counted: the bank keeps them apart.
+   * Not kept on renewal: the bank counts per consent.
    */
-  reads?: { date: string; count: number };
+  reads?: { date: string; count: number; present?: number };
   /**
    * Movements imported in the last NAME_WAIT_DAYS days without the other party's
    * name (shop, payer or payee), by
@@ -114,7 +115,7 @@ export interface BankConnection {
   accounts: LinkedAccount[];
 }
 
-/** A bank has one connection at most: authorizing it again replaces the one it had. */
+/** The same bank, which may have several connections: one for each person's login. */
 export function sameBank(a: BankConnection['aspsp'], b: BankConnection['aspsp']): boolean {
   return a.name === b.name && a.country === b.country;
 }
@@ -143,9 +144,16 @@ export function mergeSynced(
   before: BankConnection[],
   after: BankConnection[],
 ): BankConnection[] {
+  const sessions = new Set(current.map((c) => c.sessionId));
   return current.map((connection) => {
+    // The same session or, if it was renewed meanwhile, one of that bank no longer there.
     const find = (list: BankConnection[], key: string) =>
-      list.find((c) => sameBank(c.aspsp, connection.aspsp))?.accounts.find((a) => a.key === key);
+      (
+        list.find((c) => c.sessionId === connection.sessionId)?.accounts ??
+        list
+          .filter((c) => sameBank(c.aspsp, connection.aspsp) && !sessions.has(c.sessionId))
+          .flatMap((c) => c.accounts)
+      ).find((a) => a.key === key);
     // The bank counts its reads per consent.
     const renewed = !before.some((c) => c.sessionId === connection.sessionId);
     return {
@@ -175,6 +183,8 @@ export interface PendingAuthorization {
   redirectUrl: string;
   url: string;
   createdAt: string;
+  /** Session of the connection being renewed, when it started with its «Renovar» button. */
+  renews?: string;
 }
 
 export interface InvalidRowInfo {
@@ -236,11 +246,28 @@ export interface SyncReport {
   importError?: Text;
 }
 
+/**
+ * Something a sync says only once, such as a name that never came. It is kept until the
+ * user closes it: the next sync replaces the last report, and it would be lost.
+ */
+export interface Notice {
+  id: string;
+  /** ISO timestamp of the sync. */
+  at: string;
+  /** Wealthfolio account, for the user. */
+  account: string;
+  text: Msg;
+}
+
+/** Notices kept at most, the newest, in case nobody closes them. */
+export const MAX_NOTICES = 50;
+
 const KEYS = {
   config: 'config',
   connections: 'connections',
   pending: 'pending-authorization',
   lastReport: 'last-sync-report',
+  notices: 'sync-notices',
   ui: 'ui-cards',
 } as const;
 
@@ -276,6 +303,8 @@ export const store = {
   clearPending: (s: Storage) => s.delete(KEYS.pending),
   loadLastReport: (s: Storage) => readJson<SyncReport | null>(s, KEYS.lastReport, null),
   saveLastReport: (s: Storage, report: SyncReport) => writeJson(s, KEYS.lastReport, report),
+  loadNotices: (s: Storage) => readJson<Notice[]>(s, KEYS.notices, []),
+  saveNotices: (s: Storage, notices: Notice[]) => writeJson(s, KEYS.notices, notices),
   loadUi: (s: Storage) => readJson<UiPrefs>(s, KEYS.ui, {}),
   saveUi: (s: Storage, prefs: UiPrefs) => writeJson(s, KEYS.ui, prefs),
 };
@@ -316,15 +345,23 @@ export function toDateOnly(value: Date | string | null | undefined): string | nu
 /** Reads of movements a day PSD2 lets the bank serve without the user present. */
 export const DAILY_READS = 4;
 
-/** Counts one read of the account's movements on `today` (YYYY-MM-DD). */
-export function countRead(account: LinkedAccount, today: string): void {
-  const before = account.reads?.date === today ? account.reads.count : 0;
-  account.reads = { date: today, count: before + 1 };
+/**
+ * Counts one read of the account's movements on `today` (YYYY-MM-DD). `present`: the
+ * bank was told that the user is there.
+ */
+export function countRead(account: LinkedAccount, today: string, present = false): void {
+  const { count = 0, present: free = 0 } = account.reads?.date === today ? account.reads : {};
+  account.reads = present
+    ? { date: today, count, present: free + 1 }
+    : { date: today, count: count + 1, ...(free > 0 ? { present: free } : {}) };
 }
 
-/** Today's reads of the account that has used the most: every sync reads them all. */
-export function readsToday(accounts: LinkedAccount[], today: string): number {
-  return Math.max(0, ...accounts.map((a) => (a.reads?.date === today ? a.reads.count : 0)));
+/**
+ * Today's reads of the account that has used the most of its daily limit: every sync
+ * reads them all. With `present`, the reads that do not use it up.
+ */
+export function readsToday(accounts: LinkedAccount[], today: string, kind: 'count' | 'present' = 'count'): number {
+  return Math.max(0, ...accounts.map((a) => (a.reads?.date === today ? (a.reads[kind] ?? 0) : 0)));
 }
 
 /** Earliest start date accepted; anything before is a typing slip (e.g. year 0026). */

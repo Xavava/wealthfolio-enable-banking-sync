@@ -59,12 +59,17 @@ export const es = {
     redirect: 'URL de redirección',
     redirectHint: 'Debe estar registrada en tu aplicación de Enable Banking.',
     generate: 'Generar enlace de autorización',
+    listFailed:
+      'No se ha podido cargar la lista de bancos de este país. Si tienes conexión a internet, puede que sea demasiado larga para Wealthfolio. Escribe el nombre del banco tal como sale en enablebanking.com/open-banking-apis, con las mismas mayúsculas y minúsculas.',
+    bankByHand: 'Nombre exacto del banco',
     step1: 'Copia este enlace y ábrelo en tu navegador para autorizar {{bank}}:',
     step2:
       'Al terminar, el banco te llevará a {{url}}. Es normal que esa página no cargue: copia la URL completa de la barra de direcciones (contiene {{code}}).',
     step3: 'Pégala aquí:',
     complete: 'Completar conexión',
     connectedToast: '{{bank}}: {{n}} cuenta(s) conectada(s)',
+    otherLoginToast:
+      'Conectado {{bank}}, pero sus cuentas no son las de la conexión que ibas a renovar, que sigue igual.',
   },
   connections: {
     title: 'Bancos conectados',
@@ -89,6 +94,12 @@ export const es = {
     targetLabel: 'Cuenta de Wealthfolio para {{account}}',
     noSync: 'No sincronizar',
     currencyMismatch: 'La cuenta del banco está en {{bankCurrency}} y la de Wealthfolio en {{wealthfolioCurrency}}.',
+    syncedBy: 'Esta cuenta ya se sincroniza con la conexión {{bank}}.',
+    limited:
+      'Este banco deja leer los movimientos unas {{max}} veces al día. Para no contar las tuyas pide {{data}}, y el add-on no manda ese dato.',
+    notLimited:
+      'Al sincronizar, el add-on indica al banco que estás delante, para no gastar las {{max}} consultas diarias.',
+    ipAddress: 'tu dirección IP',
     duplicateTarget: 'Otra cuenta bancaria también se sincroniza con esta cuenta de Wealthfolio.',
     retryFrom: 'Se vuelve a revisar desde el {{date}}',
     importFrom: 'Importar desde',
@@ -129,7 +140,11 @@ export const es = {
     collapsedSummary: 'Última: {{when}} · {{n}} nuevo(s)',
     toCheck: '{{n}} cuenta(s) por revisar',
     readsToday: 'Consultas de hoy: {{n}} de {{max}}',
-    readsExhausted: 'el banco no dejará leer más movimientos hasta medianoche',
+    readsPresent: 'Consultas de hoy: {{n}} · contigo delante, no gastan el límite de {{max}}',
+    readsExhausted: '{{banks}} no dejará leer más movimientos hasta medianoche',
+    noticesTitle: 'Avisos ({{n}})',
+    closeNotice: 'Cerrar aviso',
+    closeNotices: 'Cerrar todos',
     notSyncedYet: 'Todavía no se ha sincronizado.',
     needsStartDate: 'Elige desde qué fecha importar en «Bancos conectados».',
     newCount: '{{n}} nuevo(s)',

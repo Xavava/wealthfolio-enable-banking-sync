@@ -6,7 +6,7 @@ import type {
 } from '@wealthfolio/addon-sdk';
 import { expect } from 'vitest';
 import { addConnection, completeBankAuthorization, startBankAuthorization } from '../src/lib/connect';
-import type { EbBalance, EbTransaction } from '../src/lib/eb-types';
+import type { EbAccount, EbAspsp, EbBalance, EbTransaction } from '../src/lib/eb-types';
 import {
   EnableBankingClient,
   JWT_SECRET,
@@ -35,7 +35,7 @@ export function book(overrides: Partial<EbTransaction>): EbTransaction {
 /** In-memory stand-in for api.enablebanking.com behind the Wealthfolio network broker. */
 export class FakeEnableBanking {
   sessionCounter = 0;
-  requests: Array<{ method: string; path: string; query: URLSearchParams }> = [];
+  requests: Array<{ method: string; path: string; query: URLSearchParams; psu: Record<string, string> }> = [];
   transactions: Record<string, EbTransaction[]> = {
     checking: [
       book({ entry_reference: 'C1', creditor: { name: 'MERCADONA' } }),
@@ -105,6 +105,15 @@ export class FakeEnableBanking {
   /** The host is not ticked under "Hosts de red" (e.g. after an update), or there is no internet. */
   blocked: false | 'host' | 'offline' = false;
   blockedAttempts = 0;
+  /**
+   * Banks of the country, or why there is no list: the API fails, or its answer is
+   * larger than Wealthfolio lets through.
+   */
+  banks: EbAspsp[] | 'error' | 'too large' = 'error';
+  /** PSU headers the bank rejects even with all those its list requires. */
+  rejectsPresence = false;
+  /** Accounts of the login that authorizes, instead of the checking and savings ones. */
+  loginAccounts?: EbAccount[];
   /** The bank refuses reads of movements, like after the 4 a day PSD2 allows. */
   rateLimited = false;
   /** The answer to reads of movements of one kind of account, instead of the movements. */
@@ -119,7 +128,8 @@ export class FakeEnableBanking {
     const url = new URL(request.url);
     expect(url.host).toBe('api.enablebanking.com');
     const method = request.method ?? 'GET';
-    this.requests.push({ method, path: url.pathname, query: url.searchParams });
+    const psu = Object.fromEntries(Object.entries(request.headers ?? {}).filter(([name]) => /^psu-/i.test(name)));
+    this.requests.push({ method, path: url.pathname, query: url.searchParams, psu });
     const json = (status: number, body: unknown): NetworkResponse => ({
       status,
       headers: { 'content-type': 'application/json' },
@@ -130,6 +140,10 @@ export class FakeEnableBanking {
     const body = request.body ? JSON.parse(request.body) : undefined;
     if (method === 'GET' && url.pathname === '/application') {
       return json(200, { name: 'Mi app', environment: 'PRODUCTION', redirect_urls: ['https://localhost/callback'] });
+    }
+    if (method === 'GET' && url.pathname === '/aspsps') {
+      if (this.banks === 'too large') throw hostError('Addon network response body is too large', 'internal_error');
+      return this.banks === 'error' ? json(500, { message: 'no list' }) : json(200, { aspsps: this.banks });
     }
     if (method === 'POST' && url.pathname === '/auth') {
       expect(body).toMatchObject({ aspsp: { name: 'Banco Test', country: 'ES' }, psu_type: 'personal' });
@@ -143,17 +157,23 @@ export class FakeEnableBanking {
         session_id: `session-${n}`,
         aspsp: { name: 'Banco Test', country: 'ES' },
         access: { valid_until: '2027-05-01T00:00:00Z' },
-        accounts: [
+        accounts: this.loginAccounts ?? [
           { uid: `checking-${n}`, identification_hash: 'hash-checking', account_id: { iban: IBAN_CHECKING }, name: 'Cuenta Nómina', currency: 'EUR', cash_account_type: 'CACC' },
           { uid: `savings-${n}`, identification_hash: 'hash-savings', account_id: { iban: IBAN_SAVINGS }, name: 'Cuenta Ahorro', currency: 'EUR', cash_account_type: 'SVGS' },
         ],
       });
     }
     const match = url.pathname.match(/^\/accounts\/(checking|savings)-\d+\/(transactions|balances)$/);
+    // All the headers the bank requires or none, as in Enable Banking's documentation.
+    const bank = Array.isArray(this.banks) ? this.banks[0] : undefined;
+    const sent = new Set(Object.keys(psu).map((name) => name.toLowerCase()));
+    if (match && sent.size > 0 && (this.rejectsPresence || bank?.required_psu_headers?.some((name) => !sent.has(name.toLowerCase())))) {
+      return json(422, { message: 'Required PSU header not provided', error: 'PSU_HEADER_NOT_PROVIDED' });
+    }
     if (method === 'GET' && match && match[2] === 'transactions') {
       const failure = this.failure[match[1] as 'checking' | 'savings'];
       if (failure) return json(failure.status, failure.body);
-      if (this.rateLimited) {
+      if (this.rateLimited && sent.size === 0) {
         return json(429, { message: '[HUB046] Allowed number of accesses exceeded for consent.', error: 'ASPSP_RATE_LIMIT_EXCEEDED' });
       }
       const all =this.availableTransactions(match[1], url.searchParams);
@@ -362,12 +382,18 @@ export function createHarness(): Harness {
   return { secrets, bank, activities, accountTypes, host };
 }
 
-export async function connect(host: SyncHost, existing: BankConnection[] = [], syncFrom = '2026-08-01') {
+export async function connect(
+  host: SyncHost,
+  existing: BankConnection[] = [],
+  syncFrom = '2026-08-01',
+  renews?: string,
+) {
   const client = new EnableBankingClient(host, APP_ID);
   const pending = await startBankAuthorization(client, {
     aspsp: { name: 'Banco Test', country: 'ES' },
     consentDays: 90,
     redirectUrl: 'https://localhost/callback',
+    renews,
   });
   const added = await completeBankAuthorization(
     client,
@@ -375,7 +401,7 @@ export async function connect(host: SyncHost, existing: BankConnection[] = [], s
     `https://localhost/callback?state=${pending.state}&code=the-code`,
     syncFrom,
   );
-  return addConnection(existing, added);
+  return addConnection(existing, added, pending.renews);
 }
 
 /** Maps both bank accounts to Wealthfolio accounts, as if the user also chose the start date. */

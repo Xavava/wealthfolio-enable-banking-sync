@@ -2,14 +2,15 @@ import { generateKeyPairSync } from 'node:crypto';
 import type { ActivityImport } from '@wealthfolio/addon-sdk';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EnableBankingClient, NetworkBlockedError, PRIVATE_KEY_SECRET } from '../src/lib/enable-banking-client';
-import { startBankAuthorization } from '../src/lib/connect';
+import { connectionName, startBankAuthorization } from '../src/lib/connect';
 import { mapTransactions } from '../src/lib/mapping';
-import { mergeSynced, readsToday, type BankConnection, type LinkedAccount } from '../src/lib/state';
+import { mergeSynced, readsToday, type BankConnection, type LinkedAccount, type Notice } from '../src/lib/state';
 import { lastDayFromElsewhere } from '../src/lib/stored-activities';
 import { NAME_WAIT_DAYS, refreshBalances, runSync } from '../src/lib/sync';
 import {
   APP_ID,
   IBAN_CHECKING,
+  IBAN_SAVINGS,
   book,
   config,
   connect,
@@ -20,6 +21,9 @@ import {
 import { errorEs, textEs } from './i18n';
 
 let h: Harness;
+
+/** What a sync asks to keep until the user closes it, in Spanish. */
+const noticesEs = (outcome: { notices: Notice[] }) => outcome.notices.map((notice) => textEs(notice.text));
 
 beforeEach(() => {
   h = createHarness();
@@ -242,9 +246,9 @@ describe('movements are never lost', () => {
     h.bank.transactions.savings = [];
     h.activities.rejectInCheck = () => true;
     const { connections: connected } = await connect(h.host, [], '2026-05-01');
-    const { report, connections } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    const { notices, connections } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(connections[0].accounts[0].retryFrom).toBe('2026-08-23'); // today - 89 days
-    expect(report.accounts[0].notes?.map(textEs).join(' ')).toMatch(/01\/06\/2026.*ya no se volverán a consultar/);
+    expect(noticesEs({ notices }).join(' ')).toMatch(/01\/06\/2026.*ya no se volverán a consultar/);
   });
 });
 
@@ -389,7 +393,7 @@ describe('when a request gets no answer', () => {
     expect(report.accounts.map((a) => a.status)).toEqual(['error', 'error']);
     expect(textEs(report.accounts[0].message)).toMatch(/Hosts de red/);
     expect(textEs(report.accounts[1].message)).toMatch(/^No se ha consultado/);
-    expect(h.bank.blockedAttempts).toBe(1);
+    expect(h.bank.blockedAttempts).toBe(2); // the list of banks and the first account
     expect(connections[0].accounts.every((a) => !a.lastSyncedDate)).toBe(true);
   });
 
@@ -433,6 +437,163 @@ describe('asking for the consent', () => {
     const asked = new Date(pending.validUntil).getTime() - before - 180 * 86_400_000;
     expect(asked).toBeGreaterThanOrEqual(-300_000);
     expect(asked).toBeLessThan(-290_000);
+  });
+});
+
+describe('telling the bank that the user is there', () => {
+  const now = new Date('2026-11-20T10:00:00');
+  const bank = { name: 'Banco Test', country: 'ES' };
+  const dataRequests = () => h.bank.requests.filter((r) => r.path.startsWith('/accounts/'));
+  async function sync() {
+    const { connections: connected } = await connect(h.host);
+    return runSync({ host: h.host, config, connections: mapAll(connected), now });
+  }
+
+  it('sends what it knows in every read, which then do not use up the daily limit', async () => {
+    h.bank.banks = [{ ...bank, required_psu_headers: ['psu-user-agent'] }];
+    h.bank.rateLimited = true; // only for reads without the user
+    const { report, connections } = await sync();
+    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
+    expect(dataRequests().length).toBeGreaterThan(3);
+    for (const { psu } of dataRequests()) {
+      expect(psu).toEqual({ 'Psu-User-Agent': navigator.userAgent, 'Psu-Accept-Language': navigator.language });
+    }
+    expect(connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 0, present: 1 });
+    expect(readsToday(connections[0].accounts, '2026-11-20')).toBe(0);
+    expect(readsToday(connections[0].accounts, '2026-11-20', 'present')).toBe(1);
+  });
+
+  it('sends nothing if the bank requires something it does not have: all or none', async () => {
+    h.bank.banks = [{ ...bank, required_psu_headers: ['Psu-Ip-Address', 'Psu-User-Agent'] }];
+    const { report, connections } = await sync();
+    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
+    expect(dataRequests().every((r) => Object.keys(r.psu).length === 0)).toBe(true);
+    expect(connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 1 });
+  });
+
+  it('reads as before if the bank rejects them, and does not insist', async () => {
+    h.bank.banks = [bank];
+    h.bank.rejectsPresence = true;
+    const { report, connections } = await sync();
+    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
+    expect(dataRequests().filter((r) => Object.keys(r.psu).length > 0)).toHaveLength(1);
+    expect(connections[0].accounts.map((a) => a.reads?.count)).toEqual([1, 1]);
+  });
+
+  it.each(['error', 'too large'] as const)('reads as before without the list of banks (%s)', async (banks) => {
+    h.bank.banks = banks;
+    const { report, connections } = await sync();
+    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
+    expect(connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 1 });
+  });
+
+  it('asks for the list of banks of people’s accounts once, not in every sync', async () => {
+    h.bank.banks = [bank];
+    const first = await sync();
+    await runSync({ host: h.host, config, connections: first.connections, now });
+    const lists = h.bank.requests.filter((r) => r.path === '/aspsps');
+    expect(lists.map((r) => Object.fromEntries(r.query))).toEqual([{ country: 'ES', psu_type: 'personal', service: 'AIS' }]);
+  });
+
+  it('counts apart the reads of a day that started without it', async () => {
+    const first = await sync();
+    h.bank.banks = [bank];
+    const second = await runSync({ host: h.host, config, connections: first.connections, now });
+    const third = await runSync({ host: h.host, config, connections: second.connections, now });
+    expect(third.connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 1, present: 2 });
+  });
+});
+
+describe('two logins at the same bank', () => {
+  const now = new Date('2026-11-20T10:00:00');
+  const shared = { uid: 'savings-9', identification_hash: 'hash-savings', account_id: { iban: IBAN_SAVINGS }, name: 'Conjunta', currency: 'EUR' };
+  const partner = { uid: 'checking-9', identification_hash: 'hash-partner', account_id: { iban: 'ES1000492352082414205416' }, name: 'Otra nómina', currency: 'EUR' };
+
+  async function synced() {
+    const { connections: connected } = await connect(h.host);
+    return (await runSync({ host: h.host, config, connections: mapAll(connected), now })).connections;
+  }
+
+  it.each([
+    ['no account in common', [partner]],
+    ['a joint account in common', [partner, shared]],
+    ['only the joint account', [shared]],
+  ])('keeps the first when the second has %s', async (_, accounts) => {
+    const first = await synced();
+    h.bank.loginAccounts = accounts;
+    const { connections, connection, replaced } = await connect(h.host, first);
+    expect(replaced).toBeUndefined();
+    expect(connections.map((c) => c.sessionId)).toEqual(['session-1', 'session-2']);
+    expect(connections[0]).toEqual(first[0]);
+    // The second starts from scratch: the joint account already syncs through the first.
+    expect(connection.accounts.every((a) => a.wealthfolioAccountId === null && !a.lastSyncedDate)).toBe(true);
+  });
+
+  it('does not touch the one being renewed if another person logs in', async () => {
+    const first = await synced();
+    h.bank.loginAccounts = [partner];
+    const { connections, replaced } = await connect(h.host, first, undefined, 'session-1');
+    expect(replaced).toBeUndefined();
+    expect(connections).toHaveLength(2);
+  });
+
+  it('does not lose an account of the one being renewed if the two share a joint account', async () => {
+    const first = await synced();
+    h.bank.loginAccounts = [partner, shared];
+    const wrongLogin = await connect(h.host, first, undefined, 'session-1');
+    expect(wrongLogin.replaced).toBeUndefined();
+    expect(wrongLogin.connections[0]).toEqual(first[0]);
+    // With the other login already connected, it is that one that is renewed.
+    const again = await connect(h.host, wrongLogin.connections, undefined, 'session-1');
+    expect(again.replaced?.sessionId).toBe('session-2');
+    expect(again.connections.map((c) => c.sessionId)).toEqual(['session-1', 'session-3']);
+  });
+
+  it('replaces the one being renewed if it brings a new account and keeps those that sync', async () => {
+    const first = await synced();
+    first[0].accounts[0].wealthfolioAccountId = null;
+    h.bank.loginAccounts = [shared, partner];
+    const { replaced, connections } = await connect(h.host, first, undefined, 'session-1');
+    expect(replaced?.sessionId).toBe('session-1');
+    expect(connections[0].accounts.map((a) => a.wealthfolioAccountId)).toEqual(['wf-savings', null]);
+  });
+
+  it('replaces the one being renewed, even if the bank shares fewer accounts', async () => {
+    const first = await synced();
+    h.bank.loginAccounts = [shared];
+    const { connections, replaced } = await connect(h.host, first, undefined, 'session-1');
+    expect(replaced?.sessionId).toBe('session-1');
+    expect(connections).toHaveLength(1);
+    expect(connections[0].accounts[0]).toMatchObject({ wealthfolioAccountId: 'wf-savings', lastSyncedDate: '2026-11-20' });
+  });
+
+  it('renews each one on its own, and a sync writes in the right one', async () => {
+    const first = await synced();
+    h.bank.loginAccounts = [partner, shared];
+    const both = (await connect(h.host, first)).connections;
+    const after = structuredClone(both);
+    after[0].accounts[1].lastSyncedDate = '2026-11-21';
+    const merged = mergeSynced(both, both, after);
+    expect(merged).toEqual(after);
+    expect(merged[1].accounts[1].lastSyncedDate).toBeUndefined();
+
+    h.bank.loginAccounts = undefined;
+    const renewed = await connect(h.host, both, undefined, 'session-1');
+    expect(renewed.replaced?.sessionId).toBe('session-1');
+    expect(renewed.connections.map((c) => c.sessionId)).toEqual(['session-2', 'session-3']);
+    // Renewed while the sync ran: what it wrote in the old session goes to the new one.
+    expect(mergeSynced(renewed.connections, both, after)[1].accounts[1].lastSyncedDate).toBe('2026-11-21');
+  });
+
+  it('tells them apart by an account that only one has', async () => {
+    const first = await synced();
+    expect(connectionName(first[0], first)).toBe('Banco Test');
+    h.bank.loginAccounts = [shared, partner];
+    const { connections } = await connect(h.host, first);
+    expect(connections.map((c) => connectionName(c, connections))).toEqual([
+      'Banco Test (ES91 •••• 1332)',
+      'Banco Test (ES10 •••• 5416)',
+    ]);
   });
 });
 
@@ -646,7 +807,7 @@ describe('bank balance', () => {
       now: new Date('2026-11-20T18:00:00'),
     });
     expect([updated, failures]).toEqual([1, []]);
-    expect(h.bank.requests.map((r) => r.path)).toEqual(['/accounts/checking-1/balances']);
+    expect(h.bank.requests.map((r) => r.path).filter((path) => path !== '/aspsps')).toEqual(['/accounts/checking-1/balances']);
     expect(connections[0].accounts[0].bankBalance).toMatchObject({ amount: '1470.00', fetchedAt: new Date('2026-11-20T18:00:00').toISOString() });
     expect(connections[0].accounts[0].balanceOutdated).toBeUndefined();
     expect(connections[0].accounts[1]).toEqual(outdated[0].accounts[1]);
@@ -760,11 +921,11 @@ describe('card payments the bank names later', () => {
       expect(h.activities.updates).toHaveLength(0);
       expect(h.activities.stored[0].description).toBe(description);
       expect(second.report.accounts[0]).toMatchObject({ notesWritten: 0, notesWaiting: 0 });
-      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su descripción se deja como está: 19\/11\/2026 23\.45 EUR/);
+      expect(noticesEs(second).join()).toMatch(/los has cambiado en Wealthfolio y su descripción se deja como está: 19\/11\/2026 23\.45 EUR/);
       expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
 
       const third = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-11-24T10:00:00') });
-      expect(notes(third.report.accounts[0])).not.toMatch(/has cambiado/);
+      expect(third.notices).toEqual([]);
     });
 
     it('writes the name and leaves the note you wrote', async () => {
@@ -819,7 +980,7 @@ describe('card payments the bank names later', () => {
       );
       expect(h.activities.updates).toHaveLength(0);
       expect(h.activities.stored[0].description).toBe('Recarga de noviembre');
-      expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio y su descripción se deja como está/);
+      expect(noticesEs(second).join()).toMatch(/los has cambiado en Wealthfolio y su descripción se deja como está/);
       expect(second.connections[0].accounts[0].pendingNotes).toBeUndefined();
     });
 
@@ -875,7 +1036,7 @@ describe('card payments the bank names later', () => {
       it('leaves it all as it is if the text was in the note alone and you changed it', async () => {
         const second = await nameAfter(() => h.activities.edit('act-1', { description: undefined, comment: 'Cena con amigos' }));
         expect(h.activities.updates).toHaveLength(0);
-        expect(notes(second.report.accounts[0])).toMatch(/los has cambiado en Wealthfolio/);
+        expect(noticesEs(second).join()).toMatch(/los has cambiado en Wealthfolio/);
       });
     });
 
@@ -902,7 +1063,7 @@ describe('card payments the bank names later', () => {
     expect(h.activities.updates).toHaveLength(0);
     expect(h.activities.stored.map((r) => r.description)).toEqual([CONCEPT]);
     expect(day14.report.accounts[0]).toMatchObject({ notesWithoutName: 1, notesWaiting: 0 });
-    expect(notes(day14.report.accounts[0])).toMatch(
+    expect(noticesEs(day14).join()).toMatch(
       /1 movimiento\(s\) se queda\(n\) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en 14 días: 01\/11\/2026 23\.45 EUR\./,
     );
     expect(day14.connections[0].accounts[0].pendingNotes).toBeUndefined();
@@ -977,7 +1138,7 @@ describe('card payments the bank names later', () => {
 
     const late = await runSync({ host: h.host, config, connections: refused.connections, now: new Date('2026-12-10T10:00:00') });
     expect(late.report.accounts[0]).toMatchObject({ notesWaiting: 0 });
-    expect(notes(late.report.accounts[0])).toMatch(/se deja de intentar: 10\/11\/2026 23\.45 EUR/);
+    expect(noticesEs(late).join()).toMatch(/se deja de intentar: 10\/11\/2026 23\.45 EUR/);
     expect(late.connections[0].accounts[0].pendingNotes).toBeUndefined();
   });
 
@@ -1045,9 +1206,17 @@ describe('card payments the bank names later', () => {
     const day14 = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-12-03T10:00:00') });
     expect(h.activities.updates).toHaveLength(1);
     expect(day14.report.accounts[1]).toMatchObject({ notesWithoutName: 1, transfersWithoutName: 1, notesWaiting: 0 });
-    expect(notes(day14.report.accounts[1])).toBe(
+    expect(day14.notices).toEqual([
+      {
+        id: expect.any(String),
+        at: new Date('2026-12-03T10:00:00').toISOString(),
+        account: 'wf-savings',
+        text: expect.anything(),
+      },
+    ]);
+    expect(noticesEs(day14)).toEqual([
       '1 traspaso(s) entre tus cuentas se queda(n) sin el nombre, porque el banco no lo ha mandado en 14 días: 19/11/2026 0.55 EUR.',
-    );
+    ]);
     expect(day14.connections[0].accounts.map((a) => a.pendingNotes)).toEqual([undefined, undefined]);
   });
 
@@ -1072,7 +1241,8 @@ describe('card payments the bank names later', () => {
 
     const day14 = await runSync({ host: h.host, config, connections: second.connections, now: new Date('2026-12-03T10:00:00') });
     expect(day14.report.accounts[0]).toMatchObject({ notesWithoutName: 2, transfersWithoutName: 1, notesWaiting: 0 });
-    expect(day14.report.accounts[0].notes?.map((n) => textEs(n as Parameters<typeof textEs>[0]))).toEqual([
+    expect(new Set(day14.notices.map((notice) => notice.id)).size).toBe(day14.notices.length);
+    expect(noticesEs(day14).slice(0, 2)).toEqual([
       '1 movimiento(s) se queda(n) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en 14 días: 19/11/2026 23.45 EUR.',
       '1 traspaso(s) entre tus cuentas se queda(n) sin el nombre, porque el banco no lo ha mandado en 14 días: 19/11/2026 0.55 EUR.',
     ]);
@@ -1099,7 +1269,7 @@ describe('card payments the bank names later', () => {
     h.activities.failSearch = false;
     const day14 = await runSync({ host: h.host, config, connections: third.connections, now: new Date('2026-12-03T10:00:00') });
     expect(day14.report.accounts[0]).toMatchObject({ notesWithoutName: 1, transfersWithoutName: 1 });
-    expect(notes(day14.report.accounts[0])).toMatch(/^1 traspaso\(s\) entre tus cuentas se queda\(n\) sin el nombre/);
+    expect(noticesEs(day14).join()).toMatch(/^1 traspaso\(s\) entre tus cuentas se queda\(n\) sin el nombre/);
   });
 });
 
@@ -1170,7 +1340,7 @@ describe('other movements the bank names later (payroll)', () => {
     const day14 = await runSync({ host: h.host, config, connections: day13.connections, now: new Date('2026-11-15T10:00:00') });
     expect(h.activities.updates).toHaveLength(0);
     expect(day14.report.accounts[0]).toMatchObject({ notesWithoutName: 1, notesWaiting: 0 });
-    expect(notes(day14.report.accounts[0])).toMatch(
+    expect(noticesEs(day14).join()).toMatch(
       /1 movimiento\(s\) se queda\(n\) sin el nombre del comercio, ordenante o beneficiario, porque el banco no lo ha mandado en 14 días: 01\/11\/2026 1234\.56 EUR\./,
     );
     expect(day14.connections[0].accounts[0].pendingNotes).toBeUndefined();
