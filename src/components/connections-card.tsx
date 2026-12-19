@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query';
 import type { Account } from '@wealthfolio/addon-sdk';
 import { Alert, AlertDescription, Badge, Button, Input } from '@wealthfolio/ui';
 import { RotateCcw, Unplug } from 'lucide-react';
@@ -15,10 +14,10 @@ import {
   type LinkedAccount,
 } from '../lib/state';
 import {
-  QK,
   useAddonCtx,
   useClient,
-  useSaveConnections,
+  useLastDayFromElsewhere,
+  useUpdateConnections,
   useWealthfolioAccounts,
   type AddonState,
 } from '../hooks/use-addon-data';
@@ -117,6 +116,38 @@ function StartDateInput({
   );
 }
 
+/**
+ * Help to choose the start date of an account that goes into `target`: the day after
+ * the last activity it already has from elsewhere (a CSV, by hand…), to accept or not.
+ */
+function StartDateHelp({
+  target,
+  today,
+  onAccept,
+}: {
+  target: string;
+  today: string;
+  onAccept: (syncFrom: string) => void;
+}) {
+  const { t, formatDay } = useText();
+  const lastDay = useLastDayFromElsewhere(target);
+  if (lastDay.isLoading) return null;
+  const suggested = lastDay.data ? addDays(lastDay.data, 1) : '';
+  if (!lastDay.data || !isValidStartDate(suggested, today)) {
+    return <p className="text-xs text-amber-600 dark:text-amber-400">{t('connections.chooseStart')}</p>;
+  }
+  return (
+    <>
+      <p className="text-xs text-amber-600 dark:text-amber-400">
+        {t('connections.suggestedStart', { last: formatDay(lastDay.data) })}
+      </p>
+      <Button size="sm" variant="outline" onClick={() => onAccept(suggested)}>
+        {t('connections.useSuggestedStart', { date: formatDay(suggested) })}
+      </Button>
+    </>
+  );
+}
+
 /** Where a bank account goes and from when: the sync results are in the Sync card. */
 function AccountRow({
   account,
@@ -139,6 +170,7 @@ function AccountRow({
     return score(a) - score(b) || a.name.localeCompare(b.name, language);
   });
   const today = toIsoDate(new Date());
+  const chooseStart = (syncFrom: string) => onChange({ syncFrom, syncFromConfirmed: true });
   const beyondTypicalHistory =
     Boolean(account.syncFromConfirmed) && account.syncFrom < addDays(today, -TYPICAL_HISTORY_DAYS);
   // Banks often name every account after its holder: the IBAN tells them apart.
@@ -183,11 +215,11 @@ function AccountRow({
             <StartDateInput
               account={account}
               today={today}
-              onCommit={(syncFrom) => onChange({ syncFrom, syncFromConfirmed: true })}
+              onCommit={chooseStart}
             />
             <p className="text-muted-foreground text-xs">{t('connections.importFrom')}</p>
             {account.wealthfolioAccountId && !account.syncFromConfirmed && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">{t('connections.chooseStart')}</p>
+              <StartDateHelp target={account.wealthfolioAccountId} today={today} onAccept={chooseStart} />
             )}
             {account.wealthfolioAccountId && beyondTypicalHistory && (
               <p className="text-muted-foreground text-xs">
@@ -210,9 +242,8 @@ export function ConnectionsCard({
 }) {
   const ctx = useAddonCtx();
   const { t, errorText } = useText();
-  const queryClient = useQueryClient();
   const client = useClient(state);
-  const saveConnections = useSaveConnections();
+  const updateConnections = useUpdateConnections();
   const wfAccounts = useWealthfolioAccounts();
   const [error, setError] = useState<string | null>(null);
   // window.confirm() is blocked inside the add-on sandbox, so confirm inline.
@@ -234,14 +265,14 @@ export function ConnectionsCard({
     linked.some((a) => !a.lastSyncedDate && !a.syncFromConfirmed) ||
     (state.connections.length > 0 && linked.length === 0);
 
-  const updateAccount = async (sessionId: string, key: string, patch: Partial<LinkedAccount>) => {
-    const next = state.connections.map((c) =>
-      c.sessionId !== sessionId
-        ? c
-        : { ...c, accounts: c.accounts.map((a) => (a.key === key ? { ...a, ...patch } : a)) },
+  const updateAccount = (sessionId: string, key: string, patch: Partial<LinkedAccount>) =>
+    updateConnections((current) =>
+      current.map((c) =>
+        c.sessionId !== sessionId
+          ? c
+          : { ...c, accounts: c.accounts.map((a) => (a.key === key ? { ...a, ...patch } : a)) },
+      ),
     );
-    await saveConnections(next);
-  };
 
   /**
    * A new destination starts its own history, and its start date has to be chosen
@@ -266,8 +297,7 @@ export function ConnectionsCard({
       if (client && !isExpired(connection)) {
         await client.deleteSession(connection.sessionId).catch(() => undefined);
       }
-      await saveConnections(state.connections.filter((c) => c.sessionId !== connection.sessionId));
-      await queryClient.invalidateQueries({ queryKey: QK.state });
+      await updateConnections((current) => current.filter((c) => c.sessionId !== connection.sessionId));
       ctx.api.toast.success(t('connections.disconnectedToast', { bank: connection.aspsp.name }));
     } catch (e) {
       setError(errorText(e));

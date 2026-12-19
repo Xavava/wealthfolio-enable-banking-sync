@@ -5,7 +5,7 @@ import type {
   NetworkResponse,
 } from '@wealthfolio/addon-sdk';
 import { expect } from 'vitest';
-import { completeBankAuthorization, startBankAuthorization } from '../src/lib/connect';
+import { addConnection, completeBankAuthorization, startBankAuthorization } from '../src/lib/connect';
 import type { EbBalance, EbTransaction } from '../src/lib/eb-types';
 import {
   EnableBankingClient,
@@ -102,16 +102,19 @@ export class FakeEnableBanking {
     return all.filter((tx) => dateOf(tx) >= dateFrom);
   }
 
-  /** Wealthfolio refuses to send requests (e.g. host not approved after an update). */
-  blocked = false;
+  /** The host is not ticked under "Hosts de red" (e.g. after an update), or there is no internet. */
+  blocked: false | 'host' | 'offline' = false;
   blockedAttempts = 0;
   /** The bank refuses reads of movements, like after the 4 a day PSD2 allows. */
   rateLimited = false;
+  /** The answer to reads of movements of one kind of account, instead of the movements. */
+  failure: Partial<Record<'checking' | 'savings', { status: number; body: unknown }>> = {};
 
   handle = async (request: NetworkRequest): Promise<NetworkResponse> => {
     if (this.blocked) {
       this.blockedAttempts += 1;
-      throw hostError('Host api.enablebanking.com is not approved');
+      // Like Wealthfolio 3.14.0.
+      throw this.blocked === 'host' ? hostError('not approved', 'ADDON_HOST_NOT_APPROVED') : hostError('dns error');
     }
     const url = new URL(request.url);
     expect(url.host).toBe('api.enablebanking.com');
@@ -148,6 +151,8 @@ export class FakeEnableBanking {
     }
     const match = url.pathname.match(/^\/accounts\/(checking|savings)-\d+\/(transactions|balances)$/);
     if (method === 'GET' && match && match[2] === 'transactions') {
+      const failure = this.failure[match[1] as 'checking' | 'savings'];
+      if (failure) return json(failure.status, failure.body);
       if (this.rateLimited) {
         return json(429, { message: '[HUB046] Allowed number of accesses exceeded for consent.', error: 'ASPSP_RATE_LIMIT_EXCEEDED' });
       }
@@ -318,8 +323,8 @@ function storedDate(date: string): string {
 }
 
 /** A rejected host call: generic localized message plus a stable code, as in SDK 3.13.1. */
-function hostError(detail: string): Error {
-  return Object.assign(new Error('No se pudo completar la operación.'), { code: 'internal', detail });
+function hostError(detail: string, code = 'internal'): Error {
+  return Object.assign(new Error('No se pudo completar la operación.'), { code, detail });
 }
 
 export interface Harness {
@@ -364,13 +369,13 @@ export async function connect(host: SyncHost, existing: BankConnection[] = [], s
     consentDays: 90,
     redirectUrl: 'https://localhost/callback',
   });
-  return completeBankAuthorization(
+  const added = await completeBankAuthorization(
     client,
     pending,
     `https://localhost/callback?state=${pending.state}&code=the-code`,
-    existing,
     syncFrom,
   );
+  return addConnection(existing, added);
 }
 
 /** Maps both bank accounts to Wealthfolio accounts, as if the user also chose the start date. */

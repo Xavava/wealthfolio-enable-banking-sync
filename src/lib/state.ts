@@ -53,7 +53,8 @@ export interface LinkedAccount {
   retryFrom?: string;
   /**
    * The user chose `syncFrom` for this Wealthfolio account. Required before the first
-   * sync: the add-on cannot see what is already in the account (e.g. from a CSV).
+   * sync: the add-on can suggest a date from what the account already holds (e.g. from
+   * a CSV), but only the user knows whether it is the right one.
    */
   syncFromConfirmed?: boolean;
   /**
@@ -111,6 +112,60 @@ export interface BankConnection {
   validUntil: string;
   createdAt: string;
   accounts: LinkedAccount[];
+}
+
+/** A bank has one connection at most: authorizing it again replaces the one it had. */
+export function sameBank(a: BankConnection['aspsp'], b: BankConnection['aspsp']): boolean {
+  return a.name === b.name && a.country === b.country;
+}
+
+/** What a sync (or a balance update) writes in an account. */
+const SYNC_FIELDS = [
+  'lastSyncedDate',
+  'lastSyncedAt',
+  'retryFrom',
+  'pendingNotes',
+  'bankBalance',
+  'balanceOutdated',
+  'history',
+  'reads',
+] as const satisfies readonly (keyof LinkedAccount)[];
+
+/**
+ * Puts what a sync wrote into the connections as they are now, which may have
+ * changed while it ran: `before` is what it was given and `after` what it returned.
+ * Banks and accounts come from `current`, so one disconnected, renewed or added
+ * meanwhile stays that way. An account that now goes to another Wealthfolio account,
+ * or starts on another date, keeps that and does not count as synced.
+ */
+export function mergeSynced(
+  current: BankConnection[],
+  before: BankConnection[],
+  after: BankConnection[],
+): BankConnection[] {
+  return current.map((connection) => {
+    const find = (list: BankConnection[], key: string) =>
+      list.find((c) => sameBank(c.aspsp, connection.aspsp))?.accounts.find((a) => a.key === key);
+    // The bank counts its reads per consent.
+    const renewed = !before.some((c) => c.sessionId === connection.sessionId);
+    return {
+      ...connection,
+      accounts: connection.accounts.map((account) => {
+        const given = find(before, account.key);
+        const synced = find(after, account.key);
+        if (!given || !synced) return account;
+        const moved =
+          account.wealthfolioAccountId !== given.wealthfolioAccountId || account.syncFrom !== given.syncFrom;
+        const merged: LinkedAccount = { ...account };
+        for (const field of SYNC_FIELDS) {
+          if (field === 'reads' ? renewed : moved) continue;
+          if (synced[field] === undefined) delete merged[field];
+          else Object.assign(merged, { [field]: synced[field] });
+        }
+        return merged;
+      }),
+    };
+  });
 }
 
 export interface PendingAuthorization {

@@ -2,9 +2,15 @@ import type { EbAccount, EbAspsp } from './eb-types';
 import type { EnableBankingClient } from './enable-banking-client';
 import { toLinkedAccount } from './mapping';
 import { LocalizedError, msg } from './messages';
-import type { BankConnection, LinkedAccount, PendingAuthorization } from './state';
+import { sameBank, type BankConnection, type LinkedAccount, type PendingAuthorization } from './state';
 
 const DAY_SECONDS = 86_400;
+
+/**
+ * Enable Banking refuses a consent that ends later than its own clock plus the
+ * bank's maximum, so ask for a little less in case this computer's clock is ahead.
+ */
+const CLOCK_MARGIN_SECONDS = 10 * 60;
 
 export function maxConsentDays(aspsp?: EbAspsp): number {
   const seconds = aspsp?.maximum_consent_validity;
@@ -21,7 +27,7 @@ export async function startBankAuthorization(
   client: EnableBankingClient,
   params: { aspsp: { name: string; country: string }; consentDays: number; redirectUrl: string },
 ): Promise<PendingAuthorization> {
-  const validUntil = new Date(Date.now() + params.consentDays * DAY_SECONDS * 1000);
+  const validUntil = new Date(Date.now() + (params.consentDays * DAY_SECONDS - CLOCK_MARGIN_SECONDS) * 1000);
   const state = randomState();
   const response = await client.startAuthorization({
     aspsp: params.aspsp,
@@ -62,22 +68,13 @@ export function parseRedirect(input: string): ParsedRedirect {
   };
 }
 
-function sameBank(a: { name: string; country: string }, b: { name: string; country: string }) {
-  return a.name === b.name && a.country === b.country;
-}
-
-/**
- * Exchanges the authorization code for a session and stores the bank's accounts.
- * Reconnecting a bank keeps each account's Wealthfolio mapping and sync history,
- * matched by its stable key (account uids change with every new session).
- */
+/** Exchanges the authorization code for a session, with the accounts the bank shares. */
 export async function completeBankAuthorization(
   client: EnableBankingClient,
   pending: PendingAuthorization,
   redirectInput: string,
-  connections: BankConnection[],
   defaultSyncFrom: string,
-): Promise<{ connections: BankConnection[]; connection: BankConnection; replaced?: BankConnection }> {
+): Promise<BankConnection> {
   const parsed = parseRedirect(redirectInput);
   if (parsed.error) {
     throw new LocalizedError(msg('errors.bankError', { detail: parsed.errorDescription ?? parsed.error }));
@@ -103,14 +100,31 @@ export async function completeBankAuthorization(
     throw new LocalizedError(msg('errors.noAccounts'));
   }
 
-  const aspsp = session.aspsp ?? pending.aspsp;
-  const previous = connections.find((c) => sameBank(c.aspsp, aspsp));
+  return {
+    sessionId: session.session_id,
+    aspsp: session.aspsp ?? pending.aspsp,
+    validUntil: session.access?.valid_until ?? pending.validUntil,
+    createdAt: new Date().toISOString(),
+    accounts: accounts.map((account) => toLinkedAccount(account, { syncFrom: defaultSyncFrom })),
+  };
+}
+
+/**
+ * Adds a bank just authorized to the saved ones. If it was already there this is a
+ * renewal: the new session replaces the old one and keeps each account's Wealthfolio
+ * mapping and sync history, matched by its stable key (account uids change with
+ * every new session).
+ */
+export function addConnection(
+  connections: BankConnection[],
+  added: BankConnection,
+): { connections: BankConnection[]; connection: BankConnection; replaced?: BankConnection } {
+  const previous = connections.find((c) => sameBank(c.aspsp, added.aspsp));
   const previousByKey = new Map<string, LinkedAccount>(
     (previous?.accounts ?? []).map((account) => [account.key, account]),
   );
 
-  const linked = accounts.map((account) => {
-    const fresh = toLinkedAccount(account, { syncFrom: defaultSyncFrom });
+  const linked = added.accounts.map((fresh) => {
     const old = previousByKey.get(fresh.key);
     // Everything about the account's history survives a renewal, including the
     // movements held back for the next sync and the confirmed start date.
@@ -131,14 +145,7 @@ export async function completeBankAuthorization(
       : fresh;
   });
 
-  const connection: BankConnection = {
-    sessionId: session.session_id,
-    aspsp,
-    validUntil: session.access?.valid_until ?? pending.validUntil,
-    createdAt: new Date().toISOString(),
-    accounts: linked,
-  };
-
-  const others = connections.filter((c) => !sameBank(c.aspsp, aspsp));
+  const connection: BankConnection = { ...added, accounts: linked };
+  const others = connections.filter((c) => !sameBank(c.aspsp, added.aspsp));
   return { connections: [...others, connection], connection, replaced: previous };
 }

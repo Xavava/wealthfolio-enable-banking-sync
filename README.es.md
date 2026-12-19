@@ -56,7 +56,7 @@ persona tiene que crear **su propia** aplicación: sus condiciones no permiten d
 
 ## 2. Instala el add-on
 
-Descarga `wealthfolio-enable-banking-sync-addon-1.16.0.zip` de la página de versiones
+Descarga `wealthfolio-enable-banking-sync-addon-1.17.0.zip` de la página de versiones
 (*Releases*). En Wealthfolio, ve a **Ajustes → Complementos**, pulsa **Instalar desde archivo**
 y selecciona el zip.
 
@@ -70,7 +70,7 @@ Los permisos que pide:
 | Permiso | Para qué |
 | --- | --- |
 | Cuentas (`getAll`) | Listar tus cuentas de Wealthfolio para asociarlas con las del banco |
-| Actividades (`checkImport`, `import`, `update`, `search`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la descripción de un movimiento que importó sin él. `update` solo se usa para eso y `search` solo para leer antes ese movimiento y no pisar lo que hayas cambiado, y para saber cuáles de los que esperan el nombre son ahora traspasos. El permiso `search` deja leer los movimientos de todas tus cuentas; el add-on solo lo usa en la cuenta de esos movimientos, empezando por los más recientes y hasta llegar al más antiguo de ellos, y no envía esos datos a ningún sitio. No puede borrar movimientos |
+| Actividades (`checkImport`, `import`, `update`, `search`) | Validar e importar los movimientos, y poner el nombre del comercio, ordenante o beneficiario en la descripción de un movimiento que importó sin él. `update` solo se usa para eso y `search` solo para leer antes ese movimiento y no pisar lo que hayas cambiado, para saber cuáles de los que esperan el nombre son ahora traspasos y para proponerte la fecha de inicio de una cuenta que aún no se ha sincronizado. El permiso `search` deja leer los movimientos de todas tus cuentas; el add-on solo lo usa en la cuenta de esos movimientos, o en la que elijas como destino, empezando por los más recientes y hasta donde le hace falta, y no envía esos datos a ningún sitio. No puede borrar movimientos |
 | Cartera (`getLatestValuations`) | Leer el saldo de cada cuenta en Wealthfolio para compararlo con el del banco |
 | Secretos | Guardar cifrada la clave privada y el token temporal de acceso |
 | Red (`api.enablebanking.com`) | Hablar con Enable Banking |
@@ -78,8 +78,8 @@ Los permisos que pide:
 
 Aparecerá **Bank sync** en la barra lateral.
 
-Si instalaste o actualizaste sin marcar la casilla, el add-on avisará de que «Wealthfolio no ha
-dejado salir la petición». Para arreglarlo: **Ajustes → Complementos**, pasa el ratón por
+Si instalaste o actualizaste sin marcar la casilla, el add-on te avisará arriba del todo al
+abrirlo. Para arreglarlo: **Ajustes → Complementos**, pasa el ratón por
 *Enable Banking Sync for Wealthfolio*, pulsa el icono del **ojo** («Ver permisos»), marca
 `api.enablebanking.com` en **Hosts de red** y pulsa **Guardar**.
 
@@ -208,8 +208,10 @@ en la primera sincronización de cada cuenta:
 - Al revés, un movimiento que el banco contabilizó el último día del CSV después de que lo
   descargaras no estará en ninguno de los dos: también lo delata el saldo.
 
-El add-on no consulta tus movimientos para averiguarlo él. Esto solo afecta a la primera
-sincronización (o a cambiar la cuenta de destino). Después, cada movimiento se reconoce por su
+Para ayudarte, el add-on busca en esa cuenta de Wealthfolio el último movimiento que no importó él
+y te propone el día siguiente; la fecha la confirmas tú. No propone nada si la cuenta está vacía, si
+ese movimiento es de hoy o posterior, ni si lo añadiste después de los del add-on, porque empezar ahí
+podría saltarse alguno. Esto solo afecta a la primera sincronización (o a cambiar la cuenta de destino). Después, cada movimiento se reconoce por su
 identificador (`sourceRecordId`), también si reinstalas el add-on.
 
 Si sigues importando por CSV alguna cuenta que el banco no comparte (por ejemplo, una tarjeta
@@ -297,6 +299,8 @@ Estructura:
   permite la cabecera `Authorization`, así que el JWT se guarda como secreto (`api-jwt`) y se
   envía con `auth.secretKey`.
 - `src/lib/connect.ts`: autorización del banco (`/auth` → `/sessions`) y renovación.
+- `src/lib/state.ts`: lo que se guarda, y cómo se junta lo que escribe una sincronización con lo cambiado mientras tanto.
+- `src/lib/stored-activities.ts`: lectura de movimientos ya guardados en Wealthfolio.
 - `src/lib/mapping.ts`: conversión de movimientos a `ActivityImport`.
 - `src/lib/sync.ts`: descarga, `checkImport`, `import` y `update` (descripción de movimientos sin nombre), retención de pendientes y rechazados.
 - `src/lib/transfers.ts`: emparejado de traspasos sin IBAN.

@@ -53,7 +53,7 @@ must create **their own** application: its terms do not allow giving access to o
 
 ## 2. Install the add-on
 
-Download `wealthfolio-enable-banking-sync-addon-1.16.0.zip` from the *Releases* page. In
+Download `wealthfolio-enable-banking-sync-addon-1.17.0.zip` from the *Releases* page. In
 Wealthfolio, go to **Settings → Add-ons**, press **Install from file** and select the zip.
 
 > **Important:** in the permissions dialog, under **Network hosts**, tick
@@ -65,7 +65,7 @@ The permissions it asks for:
 | Permission | What for |
 | --- | --- |
 | Accounts (`getAll`) | List your Wealthfolio accounts to pair them with the bank's |
-| Activities (`checkImport`, `import`, `update`, `search`) | Validate and import transactions, and put the shop's, payer's or payee's name in the description of a transaction it imported without it. `update` is only used for that, and `search` only to read that transaction first and not overwrite what you changed, and to tell which of the transactions waiting for the name are transfers now. The `search` permission allows reading the transactions of all your accounts; the add-on only uses it on the account of those transactions, from the newest back to the oldest of them, and sends that data nowhere. It cannot delete transactions |
+| Activities (`checkImport`, `import`, `update`, `search`) | Validate and import transactions, and put the shop's, payer's or payee's name in the description of a transaction it imported without it. `update` is only used for that, and `search` only to read that transaction first and not overwrite what you changed, to tell which of the transactions waiting for the name are transfers now and to suggest the start date of an account not synced yet. The `search` permission allows reading the transactions of all your accounts; the add-on only uses it on the account of those transactions, or on the one you choose as the target, from the newest back as far as it needs, and sends that data nowhere. It cannot delete transactions |
 | Portfolio (`getLatestValuations`) | Read each account's balance in Wealthfolio to compare it with the bank's |
 | Secrets | Store the private key and the short-lived access token encrypted |
 | Network (`api.enablebanking.com`) | Talk to Enable Banking |
@@ -73,8 +73,8 @@ The permissions it asks for:
 
 **Bank sync** appears in the sidebar.
 
-If you installed or updated without ticking the box, the add-on says that "Wealthfolio did not
-let the request out". To fix it: **Settings → Add-ons**, hover over *Enable Banking Sync for
+If you installed or updated without ticking the box, the add-on tells you at the top when you open
+it. To fix it: **Settings → Add-ons**, hover over *Enable Banking Sync for
 Wealthfolio*, click the **eye** icon ("View permissions"), tick `api.enablebanking.com` under
 **Network hosts** and click **Save**.
 
@@ -201,8 +201,10 @@ account:
 - Conversely, a transaction the bank booked on the last day of the CSV after you downloaded it
   will be in neither: the balance reveals that too.
 
-The add-on does not read your transactions to work this out itself. This only affects the first
-sync (or changing the target account). Afterwards, every transaction is recognized by its
+To help, the add-on looks in that Wealthfolio account for the last transaction it did not import
+itself and suggests the day after; you confirm the date. It suggests nothing if the account is empty,
+if that transaction is from today or later, or if you added it after the add-on's own, because
+starting there could skip some. This only affects the first sync (or changing the target account). Afterwards, every transaction is recognized by its
 identifier (`sourceRecordId`), also if you reinstall the add-on.
 
 If you keep importing from CSV an account the bank does not share (for example, a prepaid card),
@@ -291,6 +293,8 @@ Structure:
   `Authorization` header, so the JWT is stored as a secret (`api-jwt`) and sent with
   `auth.secretKey`.
 - `src/lib/connect.ts`: bank authorization (`/auth` → `/sessions`) and renewal.
+- `src/lib/state.ts`: what is saved, and how what a sync writes is put together with what changed meanwhile.
+- `src/lib/stored-activities.ts`: reading activities already stored in Wealthfolio.
 - `src/lib/mapping.ts`: conversion of transactions to `ActivityImport`.
 - `src/lib/sync.ts`: download, `checkImport`, `import` and `update` (description of transactions booked without a name), holding back pending and rejected
   transactions.

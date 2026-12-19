@@ -71,6 +71,7 @@ export interface SyncOptions {
 
 export interface SyncOutcome {
   report: SyncReport;
+  /** The connections it was given, with what the sync wrote (see `mergeSynced`). */
   connections: BankConnection[];
 }
 
@@ -399,7 +400,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
         continue;
       }
 
-      // Once Wealthfolio refuses one request it refuses them all: don't repeat it.
+      // Once a request gets no answer, the rest get none either: don't repeat it.
       if (networkBlocked) {
         result.status = 'error';
         result.message = msg('sync.skippedNetwork');
@@ -638,8 +639,6 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
     if (entry.keepWindow) continue;
     account.lastSyncedDate = today;
     account.lastSyncedAt = new Date().toISOString();
-    // Left by the personal 1.6.0, which held these payments back instead.
-    delete (account as LinkedAccount & { awaitingName?: unknown }).awaitingName;
 
     await writePendingNotes(host, entry, today);
     if (Object.keys(entry.pending).length > 0) account.pendingNotes = entry.pending;
@@ -685,6 +684,7 @@ export async function runSync(options: SyncOptions): Promise<SyncOutcome> {
 }
 
 export interface BalanceRefreshOutcome {
+  /** The connections it was given, with the new balances (see `mergeSynced`). */
   connections: BankConnection[];
   /** Accounts whose balance was read. */
   updated: number;
@@ -722,7 +722,7 @@ export async function refreshBalances(options: {
         else failures.push({ key: account.key, error: msg('sync.balanceMissing') });
       } catch (error) {
         failures.push({ key: account.key, error: errorToText(error) });
-        // Once Wealthfolio refuses one request it refuses them all.
+        // Once a request gets no answer, the rest get none either.
         if (error instanceof NetworkBlockedError) break banks;
       }
     }
