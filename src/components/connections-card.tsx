@@ -4,22 +4,18 @@ import { RotateCcw, Unplug } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { connectionName } from '../lib/connect';
 import { maskIban } from '../lib/mapping';
-import { userPresence } from '../lib/presence';
 import {
   addDays,
-  DAILY_READS,
   daysLeft,
   isExpired,
   isValidStartDate,
   MIN_START_DATE,
-  sameBank,
   toIsoDate,
   type BankConnection,
   type LinkedAccount,
 } from '../lib/state';
 import {
   useAddonCtx,
-  useBanks,
   useClient,
   useLastDayFromElsewhere,
   useUpdateConnections,
@@ -45,25 +41,6 @@ function ConsentBadge({ connection }: { connection: BankConnection }) {
     <Badge variant="success-subtle">
       {t('connections.validUntil', { date: formatDay(toIsoDate(new Date(connection.validUntil))) })}
     </Badge>
-  );
-}
-
-/** Whether the reads from a bank use up its daily limit, and why. */
-function DailyLimit({ state, aspsp }: { state: AddonState; aspsp: BankConnection['aspsp'] }) {
-  const { t } = useText();
-  const banks = useBanks(state, aspsp.country);
-  const bank = banks.data?.find((b) => sameBank(b, aspsp));
-  if (!bank) return null;
-  const { missing } = userPresence(bank.required_psu_headers);
-  const names = missing.map((name) =>
-    name.toLowerCase() === 'psu-ip-address' ? t('connections.ipAddress') : name,
-  );
-  return (
-    <p className="text-muted-foreground mb-2 text-xs">
-      {missing.length > 0
-        ? t('connections.limited', { max: DAILY_READS, data: names.join(', ') })
-        : t('connections.notLimited', { max: DAILY_READS })}
-    </p>
   );
 }
 
@@ -387,7 +364,6 @@ export function ConnectionsCard({
               </div>
             )}
           </div>
-          <DailyLimit state={state} aspsp={connection.aspsp} />
           {connection.accounts.map((account) => (
             <AccountRow
               key={account.key}

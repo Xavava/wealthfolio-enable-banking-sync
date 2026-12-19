@@ -75,8 +75,6 @@ export class EnableBankingError extends Error {
     readonly msg: Msg,
     /** The bank consent/session is no longer usable and must be renewed. */
     readonly needsReconnect: boolean,
-    /** Enable Banking's ErrorCode, in capitals, or ''. */
-    readonly code = '',
   ) {
     super(message);
     this.name = 'EnableBankingError';
@@ -109,9 +107,8 @@ export function describeError(status: number, body: EbErrorBody | undefined, raw
   const base = body?.message || raw.slice(0, 300) || `HTTP ${status}`;
   const detail = errorDetail(body?.detail, base);
   const message = [base, detail].filter(Boolean).join(' — ') + (code ? ` [${code}]` : '');
-  const errorCode = (code ?? '').toUpperCase();
-  const { key, needsReconnect } = explain(status, errorCode, base);
-  return new EnableBankingError(message, status, msg(key, { detail: message }), needsReconnect, errorCode);
+  const { key, needsReconnect } = explain(status, (code ?? '').toUpperCase(), base);
+  return new EnableBankingError(message, status, msg(key, { detail: message }), needsReconnect);
 }
 
 /**
@@ -143,21 +140,15 @@ interface TokenCache {
 
 let tokenCache: TokenCache | null = null;
 
-/** Lists of banks read in the last hour, by country: the page and the sync share them. */
-const bankLists = new Map<string, { readAt: number; banks: EbAspsp[] }>();
-const BANK_LIST_LIFETIME_MS = 60 * 60 * 1000;
-
-/** Forget the cached JWT and lists (e.g. after the application id or key changes). */
+/** Forget the cached JWT (e.g. after the application id or key changes). */
 export function resetTokenCache(): void {
   tokenCache = null;
-  bankLists.clear();
 }
 
 export interface RequestOptions {
   query?: Record<string, string | undefined>;
   body?: unknown;
   timeoutSecs?: number;
-  headers?: Record<string, string>;
 }
 
 export class EnableBankingClient {
@@ -205,7 +196,7 @@ export class EnableBankingClient {
     options: RequestOptions = {},
   ): Promise<T> {
     const send = async (): Promise<NetworkResponse> => {
-      const headers: Record<string, string> = { ...options.headers, Accept: 'application/json' };
+      const headers: Record<string, string> = { Accept: 'application/json' };
       if (options.body !== undefined) headers['Content-Type'] = 'application/json';
       try {
         return await this.host.network.request({
@@ -253,14 +244,10 @@ export class EnableBankingClient {
    * over 2 MB, less than the whole list of some countries, so ask only for those.
    */
   async getAspsps(country: string): Promise<EbAspsp[]> {
-    const known = bankLists.get(country);
-    if (known && Date.now() - known.readAt < BANK_LIST_LIFETIME_MS) return known.banks;
     const response = await this.request<EbAspspsResponse>('GET', '/aspsps', {
       query: { country, psu_type: 'personal', service: 'AIS' },
     });
-    const banks = response.aspsps ?? [];
-    bankLists.set(country, { readAt: Date.now(), banks });
-    return banks;
+    return response.aspsps ?? [];
   }
 
   startAuthorization(params: {
@@ -297,11 +284,10 @@ export class EnableBankingClient {
     return this.request<EbAccount>('GET', `/accounts/${encodeURIComponent(accountUid)}/details`);
   }
 
-  async getBalances(accountUid: string, headers?: Record<string, string>): Promise<EbBalance[]> {
+  async getBalances(accountUid: string): Promise<EbBalance[]> {
     const response = await this.request<EbBalancesResponse>(
       'GET',
       `/accounts/${encodeURIComponent(accountUid)}/balances`,
-      { headers },
     );
     return response?.balances ?? [];
   }
@@ -321,7 +307,7 @@ export class EnableBankingClient {
     accountUid: string,
     dateFrom: string,
     dateTo?: string,
-    options: { strategy?: TransactionsStrategy; headers?: Record<string, string> } = {},
+    options: { strategy?: TransactionsStrategy } = {},
   ): Promise<EbTransaction[]> {
     const strategy = options.strategy ?? 'default';
     const all: EbTransaction[] = [];
@@ -338,7 +324,6 @@ export class EnableBankingClient {
             continuation_key: continuationKey,
           },
           timeoutSecs: 120,
-          headers: options.headers,
         },
       );
       all.push(...(response.transactions ?? []));

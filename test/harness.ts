@@ -35,7 +35,7 @@ export function book(overrides: Partial<EbTransaction>): EbTransaction {
 /** In-memory stand-in for api.enablebanking.com behind the Wealthfolio network broker. */
 export class FakeEnableBanking {
   sessionCounter = 0;
-  requests: Array<{ method: string; path: string; query: URLSearchParams; psu: Record<string, string> }> = [];
+  requests: Array<{ method: string; path: string; query: URLSearchParams }> = [];
   transactions: Record<string, EbTransaction[]> = {
     checking: [
       book({ entry_reference: 'C1', creditor: { name: 'MERCADONA' } }),
@@ -110,8 +110,6 @@ export class FakeEnableBanking {
    * larger than Wealthfolio lets through.
    */
   banks: EbAspsp[] | 'error' | 'too large' = 'error';
-  /** PSU headers the bank rejects even with all those its list requires. */
-  rejectsPresence = false;
   /** Accounts of the login that authorizes, instead of the checking and savings ones. */
   loginAccounts?: EbAccount[];
   /** The bank refuses reads of movements, like after the 4 a day PSD2 allows. */
@@ -128,8 +126,7 @@ export class FakeEnableBanking {
     const url = new URL(request.url);
     expect(url.host).toBe('api.enablebanking.com');
     const method = request.method ?? 'GET';
-    const psu = Object.fromEntries(Object.entries(request.headers ?? {}).filter(([name]) => /^psu-/i.test(name)));
-    this.requests.push({ method, path: url.pathname, query: url.searchParams, psu });
+    this.requests.push({ method, path: url.pathname, query: url.searchParams });
     const json = (status: number, body: unknown): NetworkResponse => ({
       status,
       headers: { 'content-type': 'application/json' },
@@ -164,16 +161,10 @@ export class FakeEnableBanking {
       });
     }
     const match = url.pathname.match(/^\/accounts\/(checking|savings)-\d+\/(transactions|balances)$/);
-    // All the headers the bank requires or none, as in Enable Banking's documentation.
-    const bank = Array.isArray(this.banks) ? this.banks[0] : undefined;
-    const sent = new Set(Object.keys(psu).map((name) => name.toLowerCase()));
-    if (match && sent.size > 0 && (this.rejectsPresence || bank?.required_psu_headers?.some((name) => !sent.has(name.toLowerCase())))) {
-      return json(422, { message: 'Required PSU header not provided', error: 'PSU_HEADER_NOT_PROVIDED' });
-    }
     if (method === 'GET' && match && match[2] === 'transactions') {
       const failure = this.failure[match[1] as 'checking' | 'savings'];
       if (failure) return json(failure.status, failure.body);
-      if (this.rateLimited && sent.size === 0) {
+      if (this.rateLimited) {
         return json(429, { message: '[HUB046] Allowed number of accesses exceeded for consent.', error: 'ASPSP_RATE_LIMIT_EXCEEDED' });
       }
       const all =this.availableTransactions(match[1], url.searchParams);

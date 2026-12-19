@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.18.1] - 2026-12-19
+
+### Removed
+
+- El add-on ya no indica al banco que estás delante. No servía: BBVA y Sabadell contaron esas
+  consultas igual que las demás, aunque la documentación de Enable Banking dice que no gastan el
+  límite. Los bancos suelen fijarse en la dirección IP, que el add-on no manda. Dejan de enviarse el nombre
+  del navegador o aplicación y el idioma.
+
+### Fixed
+
+- «Consultas de hoy» vuelve a contar todas las lecturas. En la 1.18.0 se quedaba corto y el banco
+  daba el error de límite antes de llegar a 4.
+
 ## [1.18.0] - 2026-12-19
 
 ### Added

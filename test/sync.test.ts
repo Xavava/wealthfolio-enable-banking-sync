@@ -393,7 +393,7 @@ describe('when a request gets no answer', () => {
     expect(report.accounts.map((a) => a.status)).toEqual(['error', 'error']);
     expect(textEs(report.accounts[0].message)).toMatch(/Hosts de red/);
     expect(textEs(report.accounts[1].message)).toMatch(/^No se ha consultado/);
-    expect(h.bank.blockedAttempts).toBe(2); // the list of banks and the first account
+    expect(h.bank.blockedAttempts).toBe(1);
     expect(connections[0].accounts.every((a) => !a.lastSyncedDate)).toBe(true);
   });
 
@@ -440,67 +440,26 @@ describe('asking for the consent', () => {
   });
 });
 
-describe('telling the bank that the user is there', () => {
-  const now = new Date('2026-11-20T10:00:00');
-  const bank = { name: 'Banco Test', country: 'ES' };
-  const dataRequests = () => h.bank.requests.filter((r) => r.path.startsWith('/accounts/'));
-  async function sync() {
+describe('the list of banks of a country', () => {
+  const list = (country: string) => new EnableBankingClient(h.host, APP_ID).getAspsps(country);
+
+  it.each(['ES', 'DE', 'FR'])('asks only for those that give a person’s accounts (%s)', async (country) => {
+    h.bank.banks = [{ name: 'Banco Test', country }];
+    expect(await list(country)).toEqual([{ name: 'Banco Test', country }]);
+    expect(h.bank.requests.map((r) => Object.fromEntries(r.query))).toEqual([{ country, psu_type: 'personal', service: 'AIS' }]);
+  });
+
+  it('tells a list that Wealthfolio refuses, to type the name by hand, from an error of the API', async () => {
+    h.bank.banks = 'too large';
+    await expect(list('DE')).rejects.toBeInstanceOf(NetworkBlockedError);
+    h.bank.banks = 'error';
+    await expect(list('DE')).rejects.not.toBeInstanceOf(NetworkBlockedError);
+  });
+
+  it('is not read by a sync', async () => {
     const { connections: connected } = await connect(h.host);
-    return runSync({ host: h.host, config, connections: mapAll(connected), now });
-  }
-
-  it('sends what it knows in every read, which then do not use up the daily limit', async () => {
-    h.bank.banks = [{ ...bank, required_psu_headers: ['psu-user-agent'] }];
-    h.bank.rateLimited = true; // only for reads without the user
-    const { report, connections } = await sync();
-    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
-    expect(dataRequests().length).toBeGreaterThan(3);
-    for (const { psu } of dataRequests()) {
-      expect(psu).toEqual({ 'Psu-User-Agent': navigator.userAgent, 'Psu-Accept-Language': navigator.language });
-    }
-    expect(connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 0, present: 1 });
-    expect(readsToday(connections[0].accounts, '2026-11-20')).toBe(0);
-    expect(readsToday(connections[0].accounts, '2026-11-20', 'present')).toBe(1);
-  });
-
-  it('sends nothing if the bank requires something it does not have: all or none', async () => {
-    h.bank.banks = [{ ...bank, required_psu_headers: ['Psu-Ip-Address', 'Psu-User-Agent'] }];
-    const { report, connections } = await sync();
-    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
-    expect(dataRequests().every((r) => Object.keys(r.psu).length === 0)).toBe(true);
-    expect(connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 1 });
-  });
-
-  it('reads as before if the bank rejects them, and does not insist', async () => {
-    h.bank.banks = [bank];
-    h.bank.rejectsPresence = true;
-    const { report, connections } = await sync();
-    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
-    expect(dataRequests().filter((r) => Object.keys(r.psu).length > 0)).toHaveLength(1);
-    expect(connections[0].accounts.map((a) => a.reads?.count)).toEqual([1, 1]);
-  });
-
-  it.each(['error', 'too large'] as const)('reads as before without the list of banks (%s)', async (banks) => {
-    h.bank.banks = banks;
-    const { report, connections } = await sync();
-    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'ok']);
-    expect(connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 1 });
-  });
-
-  it('asks for the list of banks of people’s accounts once, not in every sync', async () => {
-    h.bank.banks = [bank];
-    const first = await sync();
-    await runSync({ host: h.host, config, connections: first.connections, now });
-    const lists = h.bank.requests.filter((r) => r.path === '/aspsps');
-    expect(lists.map((r) => Object.fromEntries(r.query))).toEqual([{ country: 'ES', psu_type: 'personal', service: 'AIS' }]);
-  });
-
-  it('counts apart the reads of a day that started without it', async () => {
-    const first = await sync();
-    h.bank.banks = [bank];
-    const second = await runSync({ host: h.host, config, connections: first.connections, now });
-    const third = await runSync({ host: h.host, config, connections: second.connections, now });
-    expect(third.connections[0].accounts[0].reads).toEqual({ date: '2026-11-20', count: 1, present: 2 });
+    await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    expect(h.bank.requests.filter((r) => r.path === '/aspsps')).toEqual([]);
   });
 });
 
@@ -807,7 +766,7 @@ describe('bank balance', () => {
       now: new Date('2026-11-20T18:00:00'),
     });
     expect([updated, failures]).toEqual([1, []]);
-    expect(h.bank.requests.map((r) => r.path).filter((path) => path !== '/aspsps')).toEqual(['/accounts/checking-1/balances']);
+    expect(h.bank.requests.map((r) => r.path)).toEqual(['/accounts/checking-1/balances']);
     expect(connections[0].accounts[0].bankBalance).toMatchObject({ amount: '1470.00', fetchedAt: new Date('2026-11-20T18:00:00').toISOString() });
     expect(connections[0].accounts[0].balanceOutdated).toBeUndefined();
     expect(connections[0].accounts[1]).toEqual(outdated[0].accounts[1]);
