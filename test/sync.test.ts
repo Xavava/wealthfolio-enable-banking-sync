@@ -1,8 +1,11 @@
 import { generateKeyPairSync } from 'node:crypto';
+import type { ActivityImport } from '@wealthfolio/addon-sdk';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EnableBankingClient, NetworkBlockedError, PRIVATE_KEY_SECRET } from '../src/lib/enable-banking-client';
+import { startBankAuthorization } from '../src/lib/connect';
 import { mapTransactions } from '../src/lib/mapping';
-import { readsToday } from '../src/lib/state';
+import { mergeSynced, readsToday, type BankConnection, type LinkedAccount } from '../src/lib/state';
+import { lastDayFromElsewhere } from '../src/lib/stored-activities';
 import { NAME_WAIT_DAYS, refreshBalances, runSync } from '../src/lib/sync';
 import {
   APP_ID,
@@ -165,7 +168,7 @@ describe('end-to-end sync against a fake Enable Banking API', () => {
     const other = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
     h.secrets.set(PRIVATE_KEY_SECRET, other.export({ type: 'pkcs8', format: 'pem' }).toString());
     const error = await new EnableBankingClient(h.host, APP_ID).getApplication().catch((e: unknown) => e);
-    expect(errorEs(error)).toMatch(/Invalid JWT.*clave privada/s);
+    expect(errorEs(error)).toMatch(/clave privada.*Invalid JWT/s);
   });
 });
 
@@ -359,20 +362,29 @@ describe('how much history the bank gives', () => {
   });
 });
 
-describe('when Wealthfolio does not let requests out', () => {
+describe('when a request gets no answer', () => {
   it('explains how to approve the host instead of a generic error', async () => {
-    h.bank.blocked = true;
+    h.bank.blocked = 'host';
     const error = await new EnableBankingClient(h.host, APP_ID).getApplication().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(NetworkBlockedError);
     const message = errorEs(error);
     expect(message).toMatch(/Ajustes → Complementos/);
     expect(message).toMatch(/marca api\.enablebanking\.com en «Hosts de red»/);
+  });
+
+  it('does not send you to approve the host when it is the connection that fails', async () => {
+    h.bank.blocked = 'offline';
+    const error = await new EnableBankingClient(h.host, APP_ID).getApplication().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkBlockedError);
+    const message = errorEs(error);
+    expect(message).toMatch(/^No se ha podido conectar con Enable Banking\. Comprueba tu conexión a internet/);
+    expect(message).not.toMatch(/Hosts de red/);
     expect(message).toMatch(/\(Detalle: No se pudo completar la operación\. \[internal\]\)$/);
   });
 
   it('reports it once and does not keep asking for the other accounts', async () => {
     const { connections: connected } = await connect(h.host);
-    h.bank.blocked = true;
+    h.bank.blocked = 'host';
     const { report, connections } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(report.accounts.map((a) => a.status)).toEqual(['error', 'error']);
     expect(textEs(report.accounts[0].message)).toMatch(/Hosts de red/);
@@ -387,6 +399,126 @@ describe('when Wealthfolio does not let requests out', () => {
     const { report } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
     expect(report.accounts[0].notes?.map(textEs).join(' ')).toMatch(/ASPSP error/);
     expect(report.accounts[0].notes?.map(textEs).join(' ')).not.toMatch(/Hosts de red/);
+  });
+});
+
+describe('when the bank fails', () => {
+  it('asks to renew only the account whose session the bank closed, and syncs the rest', async () => {
+    const { connections: connected } = await connect(h.host);
+    h.bank.failure.checking = { status: 401, body: { message: 'Session is closed' } };
+    const { report } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    expect(report.accounts.map((a) => a.status)).toEqual(['reconnect', 'ok']);
+    expect(textEs(report.accounts[0].message)).toMatch(/«Renovar»/);
+  });
+
+  it('says that it is the bank, in the language of the user, and keeps the window', async () => {
+    const { connections: connected } = await connect(h.host);
+    h.bank.failure.savings = { status: 500, body: { message: 'Internal server error', error: 'ASPSP_ERROR' } };
+    const { report, connections } = await runSync({ host: h.host, config, connections: mapAll(connected), now: new Date('2026-11-20T10:00:00') });
+    expect(report.accounts.map((a) => a.status)).toEqual(['ok', 'error']);
+    expect(textEs(report.accounts[1].message)).toMatch(/^El banco no ha respondido/);
+    expect(connections[0].accounts[1].lastSyncedDate).toBeUndefined();
+  });
+});
+
+describe('asking for the consent', () => {
+  it('asks for 10 minutes less, in case the clock of the computer is ahead', async () => {
+    const client = new EnableBankingClient(h.host, APP_ID);
+    const before = Date.now();
+    const pending = await startBankAuthorization(client, {
+      aspsp: { name: 'Banco Test', country: 'ES' },
+      consentDays: 180,
+      redirectUrl: 'https://localhost/callback',
+    });
+    const asked = new Date(pending.validUntil).getTime() - before - 180 * 86_400_000;
+    expect(asked).toBeGreaterThanOrEqual(-600_000);
+    expect(asked).toBeLessThan(-590_000);
+  });
+});
+
+describe('changes made while a sync runs', () => {
+  const now = new Date('2026-11-20T10:00:00');
+  const change = (connections: BankConnection[], key: string, patch: Partial<LinkedAccount>): BankConnection[] =>
+    connections.map((c) => ({ ...c, accounts: c.accounts.map((a) => (a.key === key ? { ...a, ...patch } : a)) }));
+  const account = (connections: BankConnection[], key: string) =>
+    connections.flatMap((c) => c.accounts).find((a) => a.key === key)!;
+
+  async function synced() {
+    const { connections: connected } = await connect(h.host);
+    const before = mapAll(connected);
+    const { connections: after } = await runSync({ host: h.host, config, connections: before, now });
+    return { before, after };
+  }
+
+  it('saves what the sync returns when nothing changed', async () => {
+    const { before, after } = await synced();
+    expect(mergeSynced(before, before, after)).toEqual(after);
+  });
+
+  it('keeps another destination or start date, which do not count as synced, and saves the rest', async () => {
+    const { before, after } = await synced();
+    const moved = mergeSynced(change(before, 'hash-checking', { wealthfolioAccountId: 'wf-other', syncFromConfirmed: false }), before, after);
+    expect(account(moved, 'hash-checking')).toMatchObject({ wealthfolioAccountId: 'wf-other', syncFromConfirmed: false, reads: { count: 1 } });
+    expect(account(moved, 'hash-checking').lastSyncedDate).toBeUndefined();
+    expect(account(moved, 'hash-checking').pendingNotes).toBeUndefined();
+    expect(account(moved, 'hash-savings')).toEqual(account(after, 'hash-savings'));
+
+    const earlier = mergeSynced(change(before, 'hash-checking', { syncFrom: '2026-06-01' }), before, after);
+    expect(account(earlier, 'hash-checking')).toMatchObject({ syncFrom: '2026-06-01' });
+    expect(account(earlier, 'hash-checking').lastSyncedDate).toBeUndefined();
+  });
+
+  it('does not bring back a bank disconnected meanwhile', async () => {
+    const { before, after } = await synced();
+    expect(mergeSynced([], before, after)).toEqual([]);
+  });
+
+  it('keeps the new session of a bank renewed meanwhile, whose reads start from zero', async () => {
+    const { before, after } = await synced();
+    const { connections: renewed } = await connect(h.host, before);
+    const merged = mergeSynced(renewed, before, after);
+    expect(merged[0].sessionId).toBe('session-2');
+    expect(account(merged, 'hash-checking')).toMatchObject({ uid: 'checking-2', lastSyncedDate: '2026-11-20' });
+    expect(account(merged, 'hash-checking').reads).toBeUndefined();
+  });
+
+  it('removes what the sync removed', async () => {
+    const { before, after } = await synced();
+    const held = change(before, 'hash-checking', { balanceOutdated: true, retryFrom: '2026-11-01' });
+    const done = change(after, 'hash-checking', { balanceOutdated: undefined, retryFrom: undefined });
+    const merged = account(mergeSynced(held, held, done), 'hash-checking');
+    expect(merged).not.toHaveProperty('balanceOutdated');
+    expect(merged).not.toHaveProperty('retryFrom');
+  });
+});
+
+describe('the start date suggested for a first sync', () => {
+  const stored = (id: string, date: string, sourceRecordId?: string) =>
+    h.activities.stored.push({ id, date, sourceRecordId, accountId: 'wf-checking', activityType: 'DEPOSIT', symbol: '', currency: 'EUR' } as ActivityImport);
+  const lastDay = () => lastDayFromElsewhere(h.host.activities, 'wf-checking');
+
+  it('comes from the newest activity the add-on did not import', async () => {
+    expect(await lastDay()).toBeNull();
+    stored('csv-1', '2026-09-28');
+    stored('csv-2', '2026-09-30');
+    expect(await lastDay()).toBe('2026-09-30');
+    // Those of the add-on are recognised if read again.
+    stored('own', '2026-11-10', 'ref:C1|2026-11-10|-10.00');
+    expect(await lastDay()).toBe('2026-09-30');
+    expect(h.activities.searches.every((s) => JSON.stringify(s.filters.accountIds) === '["wf-checking"]')).toBe(true);
+  });
+
+  it('goes by the Spanish day and looks past the first page', async () => {
+    stored('csv', '2026-09-30T23:30:00+02:00');
+    for (let n = 0; n < 120; n++) stored(`own-${n}`, '2026-11-10', `ref:C${n}|2026-11-10|-10.00`);
+    expect(await lastDay()).toBe('2026-09-30');
+  });
+
+  it('is none when something was added after the add-on’s movements: it could skip some', async () => {
+    stored('csv', '2026-09-30');
+    stored('own', '2026-11-10', 'ref:C1|2026-11-10|-10.00');
+    stored('by-hand', '2026-11-15');
+    expect(await lastDay()).toBeNull();
   });
 });
 

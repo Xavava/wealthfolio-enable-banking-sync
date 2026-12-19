@@ -11,6 +11,7 @@ export const es = {
   page: {
     heading: 'Sincronizar bancos',
     text: 'Importa con un botón los movimientos de tus cuentas bancarias mediante Enable Banking (PSD2).',
+    noInternetTitle: 'Falta marcar «Hosts de red»',
   },
   common: {
     copy: 'Copiar',
@@ -94,6 +95,9 @@ export const es = {
     importsFrom: 'Importa desde el {{date}}',
     chooseStart:
       'Elige el día siguiente al último movimiento que ya tengas en esta cuenta de Wealthfolio (por ejemplo, de un CSV) para no duplicarlo. Si está vacía, la fecha desde la que quieras historial.',
+    suggestedStart:
+      'El último movimiento de esta cuenta que no importó este add-on es del {{last}}. Empieza el día siguiente para no duplicarlo.',
+    useSuggestedStart: 'Usar el {{date}}',
     historyHint:
       'Muchos bancos solo dan {{days}} días de historial, salvo en la hora siguiente a autorizar: sincroniza nada más conectar o renovar el banco.',
     historyGiven: 'Historial que dio el banco: desde el {{earliest}}.',
@@ -161,7 +165,7 @@ export const es = {
     invalidStartDate:
       'La fecha de inicio ({{startDate}}) no es válida: tiene que ser posterior al {{minDate}} y no futura. Corrígela en «Bancos conectados».',
     futureStart: 'La fecha de inicio es posterior a hoy: todavía no hay nada que importar.',
-    skippedNetwork: 'No se ha consultado: Wealthfolio no deja salir las peticiones (ver la primera cuenta con error).',
+    skippedNetwork: 'No se ha consultado, porque tampoco habría llegado (ver la primera cuenta con error).',
     progressDownload: 'Descargando movimientos de {{bank}} · {{account}} desde el {{fromDate}}…',
     progressValidate: 'Validando {{n}} movimiento(s) con Wealthfolio…',
     progressImport: 'Importando {{n}} movimiento(s) nuevo(s)…',
@@ -206,13 +210,22 @@ export const es = {
   errors: {
     unknown: 'Error desconocido',
     networkBlocked:
-      'Wealthfolio no ha dejado salir la petición a api.enablebanking.com. Suele pasar al instalar o actualizar el add-on sin marcar el acceso a internet: ve a Ajustes → Complementos, pasa el ratón por {{addon}}, pulsa el icono del ojo («Ver permisos»), marca api.enablebanking.com en «Hosts de red» y pulsa Guardar. Si ya está marcado, comprueba tu conexión a internet.',
+      'Wealthfolio no deja que el add-on se conecte a internet. Pasa cada vez que se instala o se actualiza: ve a Ajustes → Complementos, pasa el ratón por {{addon}}, pulsa el icono del ojo («Ver permisos»), marca api.enablebanking.com en «Hosts de red» y pulsa Guardar.',
+    // Solo para informes guardados por la 1.16.0 o anterior.
     networkBlockedDetail:
-      'Wealthfolio no ha dejado salir la petición a api.enablebanking.com. Suele pasar al instalar o actualizar el add-on sin marcar el acceso a internet: ve a Ajustes → Complementos, pasa el ratón por {{addon}}, pulsa el icono del ojo («Ver permisos»), marca api.enablebanking.com en «Hosts de red» y pulsa Guardar. Si ya está marcado, comprueba tu conexión a internet. (Detalle: {{detail}})',
+      'Wealthfolio no ha dejado salir la petición a api.enablebanking.com. Comprueba que esté marcado en «Hosts de red» (Ajustes → Complementos → {{addon}}) y que tengas conexión a internet. (Detalle: {{detail}})',
+    connectionFailed:
+      'No se ha podido conectar con Enable Banking. Comprueba tu conexión a internet e inténtalo de nuevo. (Detalle: {{detail}})',
+    apiSessionEnded:
+      'El consentimiento de este banco ya no vale: ha caducado, se ha cerrado o se ha revocado. Pulsa «Renovar» en «Bancos conectados» para volver a autorizarlo. (Detalle: {{detail}})',
     apiUnauthorized:
-      '{{detail}} Revisa el ID de aplicación y la clave privada; si son correctos, puede que el consentimiento del banco haya caducado.',
+      'Enable Banking no ha aceptado las credenciales. Revisa el ID de aplicación y la clave privada; si son correctos, puede que el consentimiento del banco haya caducado. (Detalle: {{detail}})',
     apiRateLimited:
-      '{{detail}} El banco limita el número de consultas diarias (PSD2 permite unas 4 consultas automáticas al día por cuenta). Inténtalo más tarde.',
+      'El banco limita el número de consultas diarias (PSD2 permite unas 4 consultas automáticas al día por cuenta). Inténtalo más tarde. (Detalle: {{detail}})',
+    apiBankFailed:
+      'El banco no ha respondido o ha rechazado la consulta. Suele ser pasajero: inténtalo más tarde. Si se repite durante días, renueva su consentimiento en «Bancos conectados». (Detalle: {{detail}})',
+    apiUnavailable: 'Enable Banking no está disponible en este momento. Inténtalo más tarde. (Detalle: {{detail}})',
+    apiRejected: 'Enable Banking ha rechazado la petición: {{detail}}',
     missingAppId: 'Falta el ID de la aplicación de Enable Banking.',
     missingKey: 'No hay clave privada guardada. Configura Enable Banking primero.',
     tooManyPages: 'Demasiadas páginas de movimientos (más de {{max}}). Reduce el rango de fechas.',

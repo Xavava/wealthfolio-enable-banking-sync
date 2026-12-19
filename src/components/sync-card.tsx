@@ -9,6 +9,7 @@ import type { Text } from '../lib/messages';
 import { matchReportRows, notesWritten, syncOutcome } from '../lib/report';
 import {
   DAILY_READS,
+  mergeSynced,
   readsToday,
   store,
   toIsoDate,
@@ -22,7 +23,8 @@ import { refreshBalances, runSync } from '../lib/sync';
 import {
   QK,
   useAddonCtx,
-  useSaveConnections,
+  useHostApproved,
+  useUpdateConnections,
   useValuations,
   useWealthfolioAccounts,
   type AddonState,
@@ -179,7 +181,8 @@ export function SyncCard({ state }: { state: AddonState }) {
   const ctx = useAddonCtx();
   const { t, render, errorText, formatWhen } = useText();
   const queryClient = useQueryClient();
-  const saveConnections = useSaveConnections();
+  const updateConnections = useUpdateConnections();
+  const hostApproved = useHostApproved();
   const wfAccounts = useWealthfolioAccounts();
   const [running, setRunning] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -212,6 +215,8 @@ export function SyncCard({ state }: { state: AddonState }) {
   // Differences that come from movements imported after the bank gave its balance.
   const outdated = checks.filter((c) => c.check?.state === 'outdated').map((c) => c.account);
   const busy = running || refreshing;
+  // Without internet access a sync would only replace the last result with errors.
+  const disabled = busy || hostApproved === false;
   const reads = readsToday(
     synced.map((s) => s.account),
     toIsoDate(new Date()),
@@ -227,8 +232,7 @@ export function SyncCard({ state }: { state: AddonState }) {
         connections: state.connections,
         keys: outdated.map((a) => a.key),
       });
-      await saveConnections(connections);
-      await queryClient.invalidateQueries({ queryKey: QK.state });
+      await updateConnections((current) => mergeSynced(current, state.connections, connections));
       await queryClient.invalidateQueries({ queryKey: QK.valuations });
       const label = (key: string) => {
         const account = outdated.find((a) => a.key === key);
@@ -264,9 +268,9 @@ export function SyncCard({ state }: { state: AddonState }) {
         onProgress: setProgress,
         transferLabels: { from: t('sync.transferFrom'), to: t('sync.transferTo') },
       });
-      await saveConnections(connections);
+      await updateConnections((current) => mergeSynced(current, state.connections, connections));
       await store.saveLastReport(ctx.api.storage, next);
-      await queryClient.invalidateQueries({ queryKey: QK.state });
+      queryClient.setQueryData<AddonState>(QK.state, (old) => (old ? { ...old, lastReport: next } : old));
       await queryClient.invalidateQueries({ queryKey: QK.valuations });
       if (next.imported > 0 || notesWritten(next) > 0) {
         ctx.api.query.invalidateQueries(QueryKeys.ACTIVITIES);
@@ -313,12 +317,12 @@ export function SyncCard({ state }: { state: AddonState }) {
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {(outdated.length > 0 || refreshing) && (
-            <Button size="lg" variant="outline" onClick={refresh} disabled={busy}>
+            <Button size="lg" variant="outline" onClick={refresh} disabled={disabled}>
               {refreshing ? <LoaderCircle className="size-4 animate-spin" /> : <Scale className="size-4" />}
               {refreshing ? t('syncCard.refreshingBalances') : t('syncCard.refreshBalances')}
             </Button>
           )}
-          <Button size="lg" onClick={sync} disabled={busy || synced.length === 0}>
+          <Button size="lg" onClick={sync} disabled={disabled || synced.length === 0}>
             {running ? <LoaderCircle className="size-4 animate-spin" /> : <RefreshCw className="size-4" />}
             {running ? t('syncCard.syncing') : t('syncCard.syncNow')}
           </Button>

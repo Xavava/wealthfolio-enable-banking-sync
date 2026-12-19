@@ -7,7 +7,7 @@ import {
 } from '@wealthfolio/ui';
 import { Landmark, LoaderCircle } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { completeBankAuthorization, maxConsentDays, startBankAuthorization } from '../lib/connect';
+import { addConnection, completeBankAuthorization, maxConsentDays, startBankAuthorization } from '../lib/connect';
 import type { EbAspsp } from '../lib/eb-types';
 import { addDays, store, toIsoDate } from '../lib/state';
 import {
@@ -15,7 +15,8 @@ import {
   useAddonCtx,
   useApplication,
   useClient,
-  useSaveConnections,
+  useHostApproved,
+  useUpdateConnections,
   type AddonState,
 } from '../hooks/use-addon-data';
 import { useText } from '../i18n';
@@ -53,7 +54,8 @@ export function ConnectBankCard({
   const queryClient = useQueryClient();
   const client = useClient(state);
   const application = useApplication(state);
-  const saveConnections = useSaveConnections();
+  const hostApproved = useHostApproved();
+  const updateConnections = useUpdateConnections();
 
   const [country, setCountry] = useState(state.config.country || 'ES');
   const [filter, setFilter] = useState('');
@@ -85,7 +87,7 @@ export function ConnectBankCard({
         .filter((a) => !a.psu_types || a.psu_types.includes('personal'))
         .sort((a, b) => a.name.localeCompare(b.name));
     },
-    enabled: Boolean(client),
+    enabled: Boolean(client) && hostApproved === true,
     staleTime: 60 * 60 * 1000,
     retry: false,
   });
@@ -131,24 +133,23 @@ export function ConnectBankCard({
     setBusy('complete');
     try {
       const defaultSyncFrom = addDays(toIsoDate(new Date()), -DEFAULT_HISTORY_DAYS);
-      const result = await completeBankAuthorization(
-        client,
-        pending,
-        redirectInput,
-        state.connections,
-        defaultSyncFrom,
-      );
-      await saveConnections(result.connections);
+      const added = await completeBankAuthorization(client, pending, redirectInput, defaultSyncFrom);
+      let result!: ReturnType<typeof addConnection>;
+      await updateConnections((current) => {
+        result = addConnection(current, added);
+        return result.connections;
+      });
+      const { replaced } = result;
       await store.clearPending(ctx.api.storage);
-      if (result.replaced && result.replaced.sessionId !== result.connection.sessionId) {
+      if (replaced && replaced.sessionId !== added.sessionId) {
         // Best effort: revoke the superseded session.
-        client.deleteSession(result.replaced.sessionId).catch(() => undefined);
+        client.deleteSession(replaced.sessionId).catch(() => undefined);
       }
       await queryClient.invalidateQueries({ queryKey: QK.state });
       setRedirectInput('');
       onReconnectHandled?.();
       ctx.api.toast.success(
-        t('connect.connectedToast', { bank: result.connection.aspsp.name, n: result.connection.accounts.length }),
+        t('connect.connectedToast', { bank: added.aspsp.name, n: added.accounts.length }),
       );
     } catch (e) {
       setError(errorText(e));

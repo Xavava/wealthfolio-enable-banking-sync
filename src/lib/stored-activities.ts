@@ -1,4 +1,5 @@
 import type { ActivityDetails, ActivityUpdate, HostAPI } from '@wealthfolio/addon-sdk';
+import { movementDay } from './mapping';
 import { addDays, toDateOnly } from './state';
 
 const PAGE_SIZE = 100;
@@ -52,6 +53,37 @@ export async function findActivities(
     if (last && last < oldest) break;
   }
   return found;
+}
+
+/** Movements imported by this add-on: Wealthfolio knows them by this id if they are read again. */
+const OWN_ID = /^addon:enable-banking-sync:(ref|fp):/;
+
+const isOwn = (row: ActivityDetails) => OWN_ID.test(row.sourceRecordId ?? '');
+
+/**
+ * Day (YYYY-MM-DD) of the newest activity of an account that this add-on did not
+ * import (a CSV, by hand…): starting a first sync the day after does not duplicate
+ * it. Null when there is none, or when it came after movements of the add-on:
+ * starting there could skip some the bank still has to give.
+ */
+export async function lastDayFromElsewhere(
+  activities: ActivitySearchHost,
+  accountId: string,
+): Promise<string | null> {
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const response = await activities.search(page, PAGE_SIZE, { accountIds: [accountId] }, '', {
+      id: 'date',
+      desc: true,
+    });
+    const rows = response?.data ?? [];
+    const index = rows.findIndex((row) => !isOwn(row));
+    if (index >= 0) {
+      const afterOwn = page === 0 && index === 0 && rows.some(isOwn);
+      return afterOwn ? null : movementDay(new Date(rows[index].date).toISOString());
+    }
+    if (rows.length < PAGE_SIZE) return null;
+  }
+  return null;
 }
 
 /** The fields to send to `activities.update` to leave `text` as the description. */

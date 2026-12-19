@@ -15,7 +15,8 @@ import type {
 import { createEnableBankingJwt } from './jwt';
 import { LocalizedError, msg, type Msg } from './messages';
 
-export const API_BASE_URL = 'https://api.enablebanking.com';
+export const API_HOST = 'api.enablebanking.com';
+export const API_BASE_URL = `https://${API_HOST}`;
 
 /** Name shown in Wealthfolio's add-on list (manifest `name`), used in instructions. */
 export const ADDON_NAME = 'Enable Banking Sync for Wealthfolio';
@@ -38,57 +39,45 @@ export type TransactionsStrategy = 'default' | 'longest';
 
 export type EnableBankingHost = Pick<HostAPI, 'network' | 'secrets'>;
 
+/** Code of a request refused because its host is not ticked under "Hosts de red" (SDK 3.14.0). */
+const HOST_NOT_APPROVED = 'ADDON_HOST_NOT_APPROVED';
+
 /**
- * Wealthfolio refused to send a request (as opposed to Enable Banking answering
- * with an error). It reports every refusal with the same generic message, so it
- * cannot be told apart from a connection failure. The usual cause is that the
- * add-on was installed or updated without approving api.enablebanking.com under
- * "Hosts de red", which leaves it without internet access.
+ * A request got no answer from Enable Banking (as opposed to one with an error).
+ * Either the add-on was installed or updated without approving
+ * api.enablebanking.com under "Hosts de red", which leaves it without internet
+ * access, or the connection failed.
  */
 export class NetworkBlockedError extends LocalizedError {
-  readonly hostCode?: string;
-
   constructor(cause: unknown) {
     const detail = cause instanceof Error ? cause.message : typeof cause === 'string' ? cause : '';
     const code =
       cause && typeof cause === 'object' && typeof (cause as { code?: unknown }).code === 'string'
         ? (cause as { code: string }).code
         : undefined;
-    const fullDetail = [detail, code && `[${code}]`].filter(Boolean).join(' ');
     super(
-      fullDetail
-        ? msg('errors.networkBlockedDetail', { addon: ADDON_NAME, detail: fullDetail })
-        : msg('errors.networkBlocked', { addon: ADDON_NAME }),
+      code === HOST_NOT_APPROVED
+        ? msg('errors.networkBlocked', { addon: ADDON_NAME })
+        : msg('errors.connectionFailed', { detail: [detail, code && `[${code}]`].filter(Boolean).join(' ') || '—' }),
     );
     this.name = 'NetworkBlockedError';
-    this.hostCode = code;
   }
 }
 
 /**
  * An error answered by Enable Banking. `message` is the API's own text (in
- * English); `msg`, when present, adds advice in the user's language.
+ * English); `msg` says what it means and what to do, in the user's language.
  */
 export class EnableBankingError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly errorCode?: string,
-    readonly msg?: Msg,
+    readonly msg: Msg,
+    /** The bank consent/session is no longer usable and must be renewed. */
+    readonly needsReconnect: boolean,
   ) {
     super(message);
     this.name = 'EnableBankingError';
-  }
-
-  /** True when the bank consent/session is no longer usable and must be renewed. */
-  get needsReconnect(): boolean {
-    const code = (this.errorCode ?? '').toUpperCase();
-    return (
-      code.includes('EXPIRED') ||
-      code.includes('SESSION') ||
-      code.includes('CONSENT') ||
-      (this.status === 403 && !code.includes('RATE'))
-    );
   }
 }
 
@@ -118,13 +107,30 @@ export function describeError(status: number, body: EbErrorBody | undefined, raw
   const base = body?.message || raw.slice(0, 300) || `HTTP ${status}`;
   const detail = errorDetail(body?.detail, base);
   const message = [base, detail].filter(Boolean).join(' — ') + (code ? ` [${code}]` : '');
-  let advice: Msg | undefined;
-  if (status === 401) {
-    advice = msg('errors.apiUnauthorized', { detail: message });
-  } else if (status === 429 || (code ?? '').toUpperCase().includes('RATE')) {
-    advice = msg('errors.apiRateLimited', { detail: message });
+  const { key, needsReconnect } = explain(status, (code ?? '').toUpperCase(), base);
+  return new EnableBankingError(message, status, msg(key, { detail: message }), needsReconnect);
+}
+
+/**
+ * What an error answer means. The code decides and then the text, because an
+ * answer may come without a code; the status alone misleads: a closed session
+ * answers 401, like wrong credentials. Codes:
+ * https://enablebanking.com/docs/api/reference/ (ErrorCode).
+ */
+function explain(status: number, code: string, text: string): { key: string; needsReconnect: boolean } {
+  const because = (key: string, needsReconnect = false) => ({ key, needsReconnect });
+  if (/SESSION|CONSENT/.test(code) || /^\s*session is (expired|closed|revoked)|no session found/i.test(text)) {
+    return because('errors.apiSessionEnded', true);
   }
-  return new EnableBankingError(message, status, code, advice);
+  if (status === 429 || code.includes('RATE_LIMIT')) return because('errors.apiRateLimited');
+  // 403 is also the answer for an application that does not exist or has no access.
+  if (status === 401 || (status === 403 && /application/i.test(text))) return because('errors.apiUnauthorized');
+  if (/^ASPSP_(ERROR|TIMEOUT)$/.test(code) || /interacting with ASPSP/i.test(text)) {
+    return because('errors.apiBankFailed');
+  }
+  if (status >= 500 || status === 408) return because('errors.apiUnavailable');
+  if (status === 403) return because('errors.apiSessionEnded', true);
+  return because('errors.apiRejected');
 }
 
 interface TokenCache {
@@ -203,7 +209,7 @@ export class EnableBankingClient {
         });
       } catch (error) {
         // Any HTTP answer from Enable Banking, errors included, arrives as a response.
-        // A rejection means Wealthfolio did not let the request out.
+        // A rejection means there was none.
         throw new NetworkBlockedError(error);
       }
     };

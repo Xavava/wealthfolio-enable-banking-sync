@@ -8,6 +8,7 @@ export const en: Translations = {
   page: {
     heading: 'Bank sync',
     text: 'Import the transactions of your bank accounts with one click through Enable Banking (PSD2).',
+    noInternetTitle: '"Network hosts" is not ticked',
   },
   common: {
     copy: 'Copy',
@@ -91,6 +92,9 @@ export const en: Translations = {
     importsFrom: 'Imports from {{date}}',
     chooseStart:
       'Choose the day after the last transaction you already have in this Wealthfolio account (for example, from a CSV) so it is not duplicated. If the account is empty, the date you want history from.',
+    suggestedStart:
+      'The last transaction in this account that this add-on did not import is from {{last}}. Start the day after so it is not duplicated.',
+    useSuggestedStart: 'Use {{date}}',
     historyHint:
       'Many banks only give {{days}} days of history, except in the hour after you authorize: sync right after connecting or renewing the bank.',
     historyGiven: 'History the bank gave: from {{earliest}}.',
@@ -157,7 +161,7 @@ export const en: Translations = {
     invalidStartDate:
       'The start date ({{startDate}}) is not valid: it must be after {{minDate}} and not in the future. Fix it in "Connected banks".',
     futureStart: 'The start date is after today: there is nothing to import yet.',
-    skippedNetwork: 'Not checked: Wealthfolio does not let requests out (see the first account with an error).',
+    skippedNetwork: 'Not checked, because it would not have got through either (see the first account with an error).',
     progressDownload: 'Downloading transactions of {{bank}} · {{account}} from {{fromDate}}…',
     progressValidate: 'Validating {{n}} transaction(s) with Wealthfolio…',
     progressImport: 'Importing {{n}} new transaction(s)…',
@@ -202,13 +206,22 @@ export const en: Translations = {
   errors: {
     unknown: 'Unknown error',
     networkBlocked:
-      'Wealthfolio did not let the request to api.enablebanking.com out. This usually happens when the add-on is installed or updated without allowing internet access: go to Settings → Add-ons, hover over {{addon}}, click the eye icon ("View permissions"), tick api.enablebanking.com under "Network hosts" and click Save. If it is already ticked, check your internet connection.',
+      'Wealthfolio does not let the add-on connect to the internet. This happens every time it is installed or updated: go to Settings → Add-ons, hover over {{addon}}, click the eye icon ("View permissions"), tick api.enablebanking.com under "Network hosts" and click Save.',
+    // Only for reports saved by 1.16.0 or earlier.
     networkBlockedDetail:
-      'Wealthfolio did not let the request to api.enablebanking.com out. This usually happens when the add-on is installed or updated without allowing internet access: go to Settings → Add-ons, hover over {{addon}}, click the eye icon ("View permissions"), tick api.enablebanking.com under "Network hosts" and click Save. If it is already ticked, check your internet connection. (Detail: {{detail}})',
+      'Wealthfolio did not let the request to api.enablebanking.com out. Check that it is ticked under "Network hosts" (Settings → Add-ons → {{addon}}) and that you have an internet connection. (Detail: {{detail}})',
+    connectionFailed:
+      'Could not connect to Enable Banking. Check your internet connection and try again. (Detail: {{detail}})',
+    apiSessionEnded:
+      "This bank's consent is no longer valid: it has expired, or was closed or revoked. Press \"Renew\" in \"Connected banks\" to authorize it again. (Detail: {{detail}})",
     apiUnauthorized:
-      '{{detail}} Check the application ID and the private key; if they are correct, the bank consent may have expired.',
+      'Enable Banking did not accept the credentials. Check the application ID and the private key; if they are correct, the bank consent may have expired. (Detail: {{detail}})',
     apiRateLimited:
-      '{{detail}} The bank limits the number of daily requests (PSD2 allows about 4 automatic requests a day per account). Try again later.',
+      'The bank limits the number of daily requests (PSD2 allows about 4 automatic requests a day per account). Try again later. (Detail: {{detail}})',
+    apiBankFailed:
+      'The bank did not answer or refused the request. This is usually temporary: try again later. If it goes on for days, renew its consent in "Connected banks". (Detail: {{detail}})',
+    apiUnavailable: 'Enable Banking is not available right now. Try again later. (Detail: {{detail}})',
+    apiRejected: 'Enable Banking refused the request: {{detail}}',
     missingAppId: 'The Enable Banking application ID is missing.',
     missingKey: 'No private key is saved. Set up Enable Banking first.',
     tooManyPages: 'Too many pages of transactions (more than {{max}}). Narrow the date range.',

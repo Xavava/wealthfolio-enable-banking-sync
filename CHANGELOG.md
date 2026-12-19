@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.17.0] - 2026-12-19
+
+### Added
+
+- Si falta marcar `api.enablebanking.com` en «Hosts de red», el add-on lo dice arriba del todo al
+  abrirlo, con los pasos para arreglarlo, y no deja sincronizar hasta entonces: así no cambia el
+  último resultado por errores.
+- Al elegir la cuenta de destino de una cuenta que aún no se ha sincronizado, propone la fecha de
+  inicio: el día siguiente al último movimiento de esa cuenta que no importó el add-on (un CSV, a
+  mano…). La fecha la confirmas tú. Usa `activities.search`, que ya tenía; no hay permisos ni hosts
+  nuevos.
+
+### Changed
+
+- Los errores de Enable Banking y del banco se explican en tu idioma, con qué hacer. El texto
+  original va al final, como detalle.
+  - Si el banco no responde, dice que suele ser pasajero.
+  - Si el banco ha cerrado el consentimiento antes de tiempo, pide renovarlo. Antes mandaba revisar
+    la clave.
+  - Una conexión a internet que falla ya no se confunde con la casilla sin marcar.
+- Al autorizar un banco se piden 10 minutos menos de consentimiento, por si el reloj del ordenador va
+  adelantado: Enable Banking no admite más del máximo del banco.
+
+### Fixed
+
+- Lo que cambies en «Bancos conectados» mientras sincroniza (cuenta de destino, fecha de inicio,
+  desconectar o renovar) ya no se pierde al terminar.
+
 ## [1.16.0] - 2026-12-19
 
 **Necesita Wealthfolio 3.14.0 o superior.** Con la 3.13.1, sigue con la 1.15.0.
